@@ -1,8 +1,7 @@
 [versions]
-# Same line as mail-mcp-server (C:\git\mail-mcp-server @ gradle/libs.versions.toml); move both to
-# the final releases together.
-spring-boot = "4.2.0-RC1"
-spring-ai = "2.1.0-RC1"
+# Same Spring Boot and Spring AI line as mail-mcp-server (C:\git\mail-mcp-server @ gradle/libs.versions.toml).
+spring-boot = "4.2.0"
+spring-ai = "2.1.0"
 lucene = "10.5.2"
 # In-process embeddings (docs/decisions.md D11, D24): ONNX Runtime runs the model, DJL's Hugging Face
 # tokenizer reads its tokenizer.json.

@@ -2,9 +2,9 @@
 
 This project is licensed under the Apache License, Version 2.0. Its dependencies are licensed by
 their respective owners under their own terms. The release jar bundles the runtime dependencies
-below (156 libraries), and each keeps its own license.
+below (157 libraries), and each keeps its own license.
 
-This file is informational, taken from the dependency POMs on 2026-11-15. The dependency POMs and
+This file is informational, taken from the dependency POMs on 2026-11-21. The dependency POMs and
 upstream license files remain authoritative.
 
 ## Runtime Dependencies
