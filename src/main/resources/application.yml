@@ -44,6 +44,9 @@ rag-mcp:
   # <data-dir>/indexes.json, or indexes.yaml or indexes.yml there. Serving an already built index
   # does not need it.
   indexes-file: ${RAG_MCP_INDEXES_FILE:}
+  # Optional comma-separated whitelist of index names to serve. Empty serves every built index
+  # in data-dir.
+  indexes: ${RAG_MCP_INDEXES:}
   # Bounds on what one call returns, whatever the call asks for: lower them for a small-context
   # model. default-limit applies when a call names no limit; max-chars caps the passage text of
   # one response.

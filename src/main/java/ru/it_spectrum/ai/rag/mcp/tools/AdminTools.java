@@ -47,19 +47,27 @@ public class AdminTools {
     private static final Logger log = LoggerFactory.getLogger(AdminTools.class);
 
     private final RagMcpProperties properties;
+    private final IndexStore store;
     private final StepRegistry registry;
     private final EmbeddingModels models;
     private final UnaryOperator<String> env;
     private final ConcurrentHashMap<String, ReentrantLock> building = new ConcurrentHashMap<>();
 
     @Autowired
-    public AdminTools(RagMcpProperties properties, StepRegistry registry, EmbeddingModels models) {
-        this(properties, registry, models, System::getenv);
+    public AdminTools(RagMcpProperties properties, IndexStore store, StepRegistry registry, EmbeddingModels models) {
+        this(properties, store, registry, models, System::getenv);
     }
 
     AdminTools(RagMcpProperties properties, StepRegistry registry, EmbeddingModels models,
                UnaryOperator<String> env) {
+        this(properties, new IndexStore(properties.resolvedDataDir(), properties.allowedIndexes()),
+                registry, models, env);
+    }
+
+    AdminTools(RagMcpProperties properties, IndexStore store, StepRegistry registry, EmbeddingModels models,
+               UnaryOperator<String> env) {
         this.properties = properties;
+        this.store = store;
         this.registry = registry;
         this.models = models;
         this.env = env;
@@ -77,7 +85,7 @@ public class AdminTools {
     public ListIndexesResult listIndexes() {
         log.info("Tool call: listIndexes");
         List<ListIndexesResult.IndexInfo> infos = new ArrayList<>();
-        List<Manifest> built = new IndexStore(properties.resolvedDataDir()).built();
+        List<Manifest> built = store.built();
         for (Manifest manifest : built) {
             Manifest.Vectors vectors = manifest.vectors();
             infos.add(new ListIndexesResult.IndexInfo(manifest.name(), manifest.project(), true, manifest.builtAt(),
@@ -97,7 +105,7 @@ public class AdminTools {
                 warnings = loaded.warnings();
             }
             for (IndexDefinition definition : registry.checked(loaded.indexes())) {
-                if (!builtNames.contains(definition.name())) {
+                if (store.allows(definition.name()) && !builtNames.contains(definition.name())) {
                     infos.add(new ListIndexesResult.IndexInfo(definition.name(), definition.project(), false, null,
                             null, definition.vectors() == null ? null : definition.vectors().name(), null,
                             definition.configError()));
@@ -123,6 +131,9 @@ public class AdminTools {
             String index) {
         log.info("Tool call: rebuildIndex index={}", index);
         String name = index == null ? "" : index.strip();
+        if (!store.allows(name)) {
+            throw new IllegalArgumentException("Index '" + name + "' is not allowed by rag-mcp.indexes");
+        }
         final List<IndexDefinition> definitions;
         final List<String> importProblems;
         try {

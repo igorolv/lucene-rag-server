@@ -115,6 +115,7 @@ A record is also the MCP resource `rag://` followed by its id, `<index>/<record 
 |---|---|---|
 | `RAG_MCP_DATA_DIR` | `~/.lucene-rag-server` | Root of local data: one directory per index, plus `models/` (embedding model files, [docs/indexes.md](docs/indexes.md#vectors)), `cache/` and `logs/` |
 | `RAG_MCP_INDEXES_FILE` | `<data-dir>/indexes.json`, or `indexes.yaml` | Index definitions, in JSON or YAML, which may import the indexes files of projects; needed to build, not to serve |
+| `RAG_MCP_INDEXES` | empty | Comma-separated whitelist of index names to serve (e.g. `docs@billing,api@billing`); empty serves every built index in `RAG_MCP_DATA_DIR`; logs `WARN` at startup for names not built there |
 | `RAG_MCP_TOOLS_KNOWLEDGE` | `true` | Expose the `knowledge` tool group (`describeKnowledge`) |
 | `RAG_MCP_TOOLS_SEARCH` | `true` | Expose the `search` tool group |
 | `RAG_MCP_TOOLS_LOOKUP` | `true` | Expose the `lookup` tool group |

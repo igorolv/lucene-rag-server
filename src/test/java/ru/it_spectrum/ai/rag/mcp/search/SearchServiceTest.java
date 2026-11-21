@@ -351,4 +351,27 @@ class SearchServiceTest {
     void aQueryOfStopWordsFindsNothing() throws IOException {
         assertThat(search.search(List.of(DOCS), "и в на", null, null, null).total()).isZero();
     }
+
+    @Test
+    void whitelistRestrictsSearchGetAndDocumentToAllowedIndexes() throws IOException {
+        SearchService restricted = new SearchService(new IndexStore(dataDir, List.of(DOCS)), properties);
+
+        assertThat(restricted.search(null, "webhooks", null, null, null).hits()).isEmpty();
+        assertThat(ids(restricted.search(null, "возвраты", null, null, null)))
+                .isNotEmpty()
+                .allMatch(id -> id.startsWith("article.billing.refunds#"));
+
+        assertThatThrownBy(() -> restricted.search(List.of(API), "webhooks", null, null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unknown index")
+                .hasMessageContaining("Available: " + DOCS);
+        assertThatThrownBy(() -> restricted.get(API + "/webhooks.md#delivery-and-retries"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("not built here")
+                .hasMessageContaining(DOCS);
+        assertThatThrownBy(() -> restricted.document(API + "/webhooks.md#delivery-and-retries", true))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("not built here")
+                .hasMessageContaining(DOCS);
+    }
 }

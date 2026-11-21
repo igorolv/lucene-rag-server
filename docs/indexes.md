@@ -1196,7 +1196,8 @@ builds as `rag-index` does, commands included. It answers when the build is done
 taken from the cache and cut. A second call for an index already being rebuilt fails. A long
 build may outlast the time a client waits for a tool; `rag-index` has no such limit.
 
-The tool `listIndexes` of the same group shows the operator every index: the built ones with
+The tool `listIndexes` of the same group shows the operator every index (filtered by
+`RAG_MCP_INDEXES` when set): the built ones with
 their project, build time, record count, `model` and `modelProblem`, and those only described in
 `indexes.json` with `built: false` and, when their configuration is wrong, `configError`.
 `importProblems` lists the problems of [imports](#importing-the-indexes-of-projects),
@@ -1272,8 +1273,9 @@ An index directory is self-contained. To serve it elsewhere, copy the directory 
 machine's data directory, keeping its name ([Delivering indexes](#delivering-indexes)); neither the sources nor `indexes.json` are needed
 there. An index with vectors needs its model for vector and hybrid search: copy
 `models/<model>/` too. Search compares the files with the hashes in the manifest, so an index
-built with other model files is searched lexically only until it is rebuilt. A directory is served when its `manifest.json` names the directory and has the index
-schema of the running server; after an upgrade that changes the schema, rebuild.
+built with other model files is searched lexically only until it is rebuilt. A directory is served when its `manifest.json` names the directory, has the index
+schema of the running server (after an upgrade that changes the schema, rebuild), and is listed in
+`RAG_MCP_INDEXES` when that whitelist is configured.
 
 ## Delivering indexes
 

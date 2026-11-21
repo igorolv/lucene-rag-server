@@ -7,8 +7,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Top-level server settings: where local data lives, where the indexes file is and how much
@@ -23,9 +26,11 @@ import java.util.Optional;
  *                        when blank
  * @param search          bounds on the number of results
  * @param response        bounds on the size of one response
+ * @param indexes         optional comma-separated whitelist of index names to serve; empty serves
+ *                        every built index in {@code dataDir}
  */
 @ConfigurationProperties(prefix = "rag-mcp")
-public record RagMcpProperties(String dataDir, String indexesFile, Search search, Response response) {
+public record RagMcpProperties(String dataDir, String indexesFile, Search search, Response response, String indexes) {
 
     /** Number of results: used when a call names none, and the most a call may ask for. */
     public record Search(Integer defaultLimit, Integer maxLimit) { }
@@ -41,7 +46,29 @@ public record RagMcpProperties(String dataDir, String indexesFile, Search search
     public RagMcpProperties { }
 
     public RagMcpProperties(String dataDir, String indexesFile) {
-        this(dataDir, indexesFile, null, null);
+        this(dataDir, indexesFile, null, null, null);
+    }
+
+    public RagMcpProperties(String dataDir, String indexesFile, Search search, Response response) {
+        this(dataDir, indexesFile, search, response, null);
+    }
+
+    /**
+     * Whitelist of index names to serve in configured order, or empty when every built index in
+     * {@link #resolvedDataDir()} is served.
+     */
+    public Set<String> allowedIndexes() {
+        if (indexes == null || indexes.isBlank()) {
+            return Set.of();
+        }
+        Set<String> allowed = new LinkedHashSet<>();
+        for (String part : indexes.split(",")) {
+            String trimmed = part.strip();
+            if (!trimmed.isEmpty()) {
+                allowed.add(trimmed);
+            }
+        }
+        return allowed.isEmpty() ? Set.of() : Collections.unmodifiableSet(allowed);
     }
 
     /** The most results one call may return; at least 1. */

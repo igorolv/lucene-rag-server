@@ -16,6 +16,7 @@ import ru.it_spectrum.ai.rag.mcp.ingest.StepRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -74,5 +75,12 @@ class KnowledgeToolsTest {
         assertThat(kind.values()).extracting(FieldValuesResult.FieldValue::value).contains("article", "playbook");
 
         assertThat(section(API).project()).isNull();
+    }
+
+    @Test
+    void describeKnowledgeRespectsStoreWhitelist() {
+        KnowledgeResult restricted = new KnowledgeTools(new IndexStore(dataDir, List.of(DOCS)))
+                .describeKnowledge();
+        assertThat(restricted.sections()).extracting(KnowledgeResult.Section::label).containsExactly(DOCS);
     }
 }

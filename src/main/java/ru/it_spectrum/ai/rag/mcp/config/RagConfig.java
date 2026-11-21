@@ -25,7 +25,9 @@ public class RagConfig {
 
     @Bean
     IndexStore indexStore(RagMcpProperties properties) {
-        return new IndexStore(properties.resolvedDataDir());
+        IndexStore store = new IndexStore(properties.resolvedDataDir(), properties.allowedIndexes());
+        store.logConfiguration();
+        return store;
     }
 
     /**

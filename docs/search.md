@@ -27,6 +27,12 @@ are ranked together, with shared term statistics, so their BM25 scores are compa
 `rag-search` and `rag-eval` commands still take the names of the indexes to search: they are the
 operator's tools.
 
+When `RAG_MCP_INDEXES` (`rag-mcp.indexes`) is set to a comma-separated list of index names, the
+server exposes only those built indexes across `search`, `lookup`, `getDocument`,
+`describeKnowledge`, `listIndexes`, `fieldValues`, `relatedRecords`, `explainSearch`, and `rag://`
+resources; unlisted indexes in `RAG_MCP_DATA_DIR` are ignored, and any configured name not built
+there logs a `WARN` at startup. Leave it empty to serve every built index.
+
 ## Describing the knowledge
 
 **`describeKnowledge`** (group `knowledge`) tells an assistant what is here and how to narrow a

@@ -99,4 +99,19 @@ class AdminToolsTest {
         assertThatThrownBy(() -> tools.rebuildIndex(DOCS)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("is not in").hasMessageContaining("indexes.json");
     }
+
+    @Test
+    void listAndRebuildRespectConfiguredIndexWhitelist() throws IOException {
+        TestKnowledge.writeIndexesFile(dataDir, false);
+        RagMcpProperties properties = new RagMcpProperties(dataDir.toString(), null, null, null, API);
+        AdminTools restricted = new AdminTools(properties, StepRegistry.builtIn(),
+                FakeEmbeddingModel.models(dataDir, "fake"), name -> null);
+
+        restricted.rebuildIndex(API);
+        assertThat(restricted.listIndexes().indexes()).extracting(ListIndexesResult.IndexInfo::name)
+                .containsExactly(API);
+        assertThatThrownBy(() -> restricted.rebuildIndex(DOCS))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("not allowed");
+    }
 }

@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -93,5 +94,22 @@ class RecordResourcesTest {
 
         assertThat(page.ids()).hasSize(2);
         assertThat(page.more()).isTrue();
+    }
+
+    @Test
+    void resourcesAndCompletionRespectStoreWhitelist() {
+        var restrictedStore = new IndexStore(dataDir, List.of(DOCS));
+        var restrictedResources = new RecordResources(
+                new SearchService(restrictedStore, new ru.it_spectrum.ai.rag.mcp.config.RagMcpProperties(
+                        dataDir.toString(), null)),
+                restrictedStore);
+
+        CompleteCompletion indexes = restrictedResources.complete(new CompleteRequest(REF,
+                new CompleteRequest.CompleteArgument("index", ""), null, null));
+        assertThat(indexes.values()).containsExactly(DOCS);
+
+        assertThatThrownBy(() -> restrictedResources.record(encoded(API), encoded("webhooks.md#delivery-and-retries")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("not built here");
     }
 }

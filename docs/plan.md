@@ -181,7 +181,7 @@ vectors the model name, parameters, vector size, file hashes and the number of r
 input limit) and `<index>/index/`. The analyzer description and the source revision are not
 in the manifest.
 
-- The server serves every index directory it finds (D49). It reads the manifest, not
+- The server serves every index directory it finds unless `RAG_MCP_INDEXES` restricts it (D49, D97). It reads the manifest, not
   `indexes.json` (D7).
 - Nothing is cached between calls: the data directory is listed and an index is opened per call,
   so a rebuilt index is seen at once.
@@ -229,7 +229,7 @@ Tool groups, each switched by `RAG_MCP_TOOLS_<GROUP>` (D53):
 |---|---|---|
 | Tool groups | `knowledge`, `search`, `lookup` | all |
 | Limits | few results, snippets, small size cap | defaults |
-| Instances | one per audience, each with its own data directory (D8, D49) | one |
+| Instances | one per audience, with its own data directory or `RAG_MCP_INDEXES` whitelist (D8, D49, D97) | one |
 | Index | delivered ready (D7) | built in place, `rebuildIndex` available |
 | Embedding model | in-process, same as at build time (D11) | in-process |
 
