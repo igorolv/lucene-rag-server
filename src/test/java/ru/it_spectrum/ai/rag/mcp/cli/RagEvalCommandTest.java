@@ -168,6 +168,167 @@ class RagEvalCommandTest {
     }
 
     @Test
+    void questionSetParsesFiltersLookupAndNotExpectedAndRejectsInvalidCombinations() throws IOException {
+        Path file = dataDir.resolve("extended.jsonl");
+        Files.writeString(file, """
+                {"id": "f-1", "filters": {"kind": "article"}, "filterExpression": "tags in ['refunds']", "expected": ["article.billing.refunds"], "notExpected": "article.billing.payments", "subsystem": "billing"}
+                {"id": "l-1", "lookup": "PAYMENT", "expected": ["article.billing.payments"], "notExpected": ["playbook.billing.payment-not-matched"], "subsystem": "catalog"}
+                {"id": "q-1", "question": "Возврат", "filters": {"subsystem": "billing"}, "expected": ["article.billing.refunds"]}
+                """);
+
+        List<QuestionSet.Question> read = QuestionSet.read(file);
+        assertThat(read).hasSize(3);
+
+        QuestionSet.Question filterOnly = read.get(0);
+        assertThat(filterOnly.isFilterOnly()).isTrue();
+        assertThat(filterOnly.isLookup()).isFalse();
+        assertThat(filterOnly.question()).isNull();
+        assertThat(filterOnly.filters()).containsExactly(Map.entry("kind", "article"));
+        assertThat(filterOnly.filterExpression()).isEqualTo("tags in ['refunds']");
+        assertThat(filterOnly.notExpected()).containsExactly("article.billing.payments");
+        assertThat(filterOnly.values()).containsOnlyKeys("subsystem");
+
+        QuestionSet.Question lookupEntry = read.get(1);
+        assertThat(lookupEntry.isLookup()).isTrue();
+        assertThat(lookupEntry.isFilterOnly()).isFalse();
+        assertThat(lookupEntry.lookup()).isEqualTo("PAYMENT");
+        assertThat(lookupEntry.notExpected()).containsExactly("playbook.billing.payment-not-matched");
+        assertThat(lookupEntry.values()).containsOnlyKeys("subsystem");
+
+        QuestionSet.Question filteredQuery = read.get(2);
+        assertThat(filteredQuery.isLookup()).isFalse();
+        assertThat(filteredQuery.isFilterOnly()).isFalse();
+        assertThat(filteredQuery.question()).isEqualTo("Возврат");
+        assertThat(filteredQuery.filters()).containsExactly(Map.entry("subsystem", "billing"));
+
+        // Invalid combinations and types
+        Files.writeString(file, "{\"lookup\": \"2003\", \"question\": \"why\", \"expected\": [\"a\"]}\n");
+        assertThatThrownBy(() -> QuestionSet.read(file)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("lookup cannot be combined");
+
+        Files.writeString(file, "{\"lookup\": \"2003\", \"filters\": {\"kind\": \"article\"}, \"expected\": [\"a\"]}\n");
+        assertThatThrownBy(() -> QuestionSet.read(file)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("lookup cannot be combined");
+
+        Files.writeString(file, "{\"lookup\": \"2003\", \"filterExpression\": \"kind == 'article'\"}\n");
+        assertThatThrownBy(() -> QuestionSet.read(file)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("lookup cannot be combined");
+
+        Files.writeString(file, "{\"filters\": \"kind=article\", \"expected\": [\"a\"]}\n");
+        assertThatThrownBy(() -> QuestionSet.read(file)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("filters must be an object");
+
+        Files.writeString(file, "{\"filters\": {\"kind\": 123}, \"expected\": [\"a\"]}\n");
+        assertThatThrownBy(() -> QuestionSet.read(file)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("filter 'kind' must be a string");
+    }
+
+    @Test
+    void evalSupportsFiltersFilterExpressionAndFilterOnlyEntries() throws IOException {
+        Path file = dataDir.resolve("filters-eval.jsonl");
+        Files.writeString(file, """
+                {"id": "fq-1", "question": "платёж", "filters": {"kind": "playbook"}, "expected": ["playbook.billing.payment-not-matched"]}
+                {"id": "fe-1", "question": "платёж", "filterExpression": "kind == 'article' && tags in ['refunds']", "expected": ["article.billing.refunds"]}
+                {"id": "fo-1", "filters": {"kind": "article"}, "filterExpression": "tags == 'refunds'", "expected": ["article.billing.refunds"]}
+                """);
+
+        Run run = eval(DOCS, file.toString(), "--details");
+        assertThat(run.code()).as(run.out()).isZero();
+        assertThat(run.out())
+                .contains("Questions: 3 read, 3 measured, 0 left out")
+                .containsPattern("lexical +3/3 +3/3 +3/3 +1\\.00 +1\\.00")
+                .containsPattern("vector +2/2 +2/2 +2/2 +1\\.00 +1\\.00")
+                .containsPattern("hybrid +2/2 +2/2 +2/2 +1\\.00 +1\\.00")
+                .contains("fq-1: lexical 1 vector 1 hybrid 1")
+                .contains("fe-1: lexical 1 vector 1 hybrid 1")
+                .contains("fo-1: lexical 1");
+    }
+
+    @Test
+    void evalSupportsLookupPerDocumentAndGroupBy(@TempDir Path dir) throws IOException {
+        String root = TestKnowledge.root().toString().replace('\\', '/');
+        Path indexesFile = dir.resolve("indexes.json");
+        Files.writeString(indexesFile, """
+                {"indexes": {
+                  "articles@billing": {"sources": [
+                    {"path": "%1$s/articles", "map": {"keys": ["tables"]}},
+                    {"path": "%1$s/playbooks"}
+                  ]},
+                  "catalogs@billing": {"sources": [
+                    {"path": "%1$s/catalogs/messages", "format": "tsv",
+                     "map": {"title": "{column.text}", "text": "{column.text} ({column.method})",
+                             "fields": {"text": "{column.text}", "method": "{column.method}"},
+                             "keys": ["text", "method"]}}
+                  ]}
+                }}
+                """.formatted(root));
+        var props = new RagMcpProperties(dir.toString(), indexesFile.toString());
+        for (IndexDefinition def : StepRegistry.builtIn().checked(IndexesLoader.load(indexesFile, n -> null))) {
+            IndexBuilder.build(def, StepRegistry.builtIn(), dir, "test");
+        }
+
+        Path set = dir.resolve("mixed-lookup.jsonl");
+        // PAYMENT matches payments.md (4 sections) then refunds.md (3 sections).
+        // With perDocument=1, refunds.md is rank 2; with perDocument=2, refunds.md moves to rank 3.
+        Files.writeString(set, """
+                {"id": "s-1", "question": "оплата не закрыла счёт", "expected": ["playbook.billing.payment-not-matched"], "kind": "search"}
+                {"id": "l-1", "lookup": "PAYMENT", "expected": ["article.billing.refunds"], "kind": "lookup"}
+                {"id": "l-2", "lookup": "checkAmount", "expected": ["method:checkAmount"], "kind": "lookup"}
+                """);
+
+        var out1 = new ByteArrayOutputStream();
+        int code1 = RagEvalCommand.run(new String[]{"articles@billing,catalogs@billing", set.toString(),
+                        "--group-by", "kind", "--details"},
+                props, models, new PrintStream(out1, true, StandardCharsets.UTF_8));
+        String text1 = out1.toString(StandardCharsets.UTF_8);
+        assertThat(code1).as(text1).isZero();
+        assertThat(text1)
+                .contains("Questions: 3 read, 3 measured, 0 left out")
+                .containsPattern("lexical +\\d/1 +1/1 +1/1")
+                .containsPattern("lookup +1/2 +2/2 +2/2")
+                .contains("l-1: lookup 2")
+                .contains("l-2: lookup 1")
+                .containsPattern("lookup +lookup +1/2")
+                .containsPattern("search +lexical +\\d/1");
+
+        var out2 = new ByteArrayOutputStream();
+        int code2 = RagEvalCommand.run(new String[]{"articles@billing,catalogs@billing", set.toString(),
+                        "--modes", "lookup", "--per-document", "2", "--details"},
+                props, models, new PrintStream(out2, true, StandardCharsets.UTF_8));
+        String text2 = out2.toString(StandardCharsets.UTF_8);
+        assertThat(code2).as(text2).isZero();
+        assertThat(text2)
+                .contains("Questions: 3 read, 2 measured, 1 left out (0 without references, the others with no reference that names a record, 1 not in the selected modes)")
+                .contains("s-1: not measured")
+                .contains("l-1: lookup 3")
+                .contains("l-2: lookup 1");
+    }
+
+    @Test
+    void evalTracksNotExpectedViolationsInSummaryAndDetails() throws IOException {
+        Path file = dataDir.resolve("not-expected.jsonl");
+        Files.writeString(file, """
+                {"id": "ne-clean", "question": "отмена платежа", "filters": {"kind": "article"}, "expected": ["article.billing.payments"], "notExpected": ["playbook.billing.payment-not-matched"]}
+                {"id": "ne-hit", "question": "возврат платежа", "expected": ["article.billing.refunds"], "notExpected": ["article.billing.payments"]}
+                {"id": "ne-only-ok", "filters": {"kind": "playbook"}, "notExpected": ["article.billing.refunds"]}
+                {"id": "ne-only-fail", "filters": {"kind": "article"}, "notExpected": ["article.billing.payments"]}
+                """);
+
+        Run run = eval(DOCS, file.toString(), "--modes", "lexical", "--details");
+        assertThat(run.code()).as(run.out()).isZero();
+        assertThat(run.out())
+                .contains("Questions: 4 read, 4 measured, 0 left out (0 without references")
+                .contains("Not-expected violations: 2 (lexical 2/4)")
+                .containsPattern("mode +@1 +@5 +@10 +MRR +recall@10 +fp@10 +ms/query")
+                .containsPattern("lexical +2/2 +2/2 +2/2 +1\\.00 +1\\.00 +2/4")
+                .containsPattern("ne-clean: lexical 1\\r?\\n")
+                .containsPattern("ne-hit: lexical \\d+; notExpected matched: lexical \\[@\\d+ article\\.billing\\.payments\\]")
+                .contains("ne-only-ok: lexical ok")
+                .containsPattern("ne-only-fail: lexical fail; notExpected matched: lexical \\[@\\d+ article\\.billing\\.payments\\]")
+                .contains("RESULT: OK (4 questions measured in 1 mode, depth 10, 2 notExpected violations)");
+    }
+
+    @Test
     void referencesNameRecordsByKeyIdPathOrField() {
         SearchHit hit = new SearchHit("c", "menu.tsv#3", "menu.tsv", "t", "b", "menu.tsv", 2, 0f, null, null,
                 Map.of("table", List.of("PAYMENT"), "kind", List.of("menu")));

@@ -36,8 +36,9 @@ public class LookupTools {
             description = "Find catalog records by an exact value: a code, an identifier, a class or table " +
                     "name, a message text. The value is compared whole with the key fields of the records " +
                     "(describeKnowledge shows them as keys), ignoring case; words are not matched one by " +
-                    "one, so use search for questions and descriptions. getDocument reads a hit in full by " +
-                    "its id.",
+                    "one, so use search for questions and descriptions. By default only the first section " +
+                    "of each document is returned; pass perDocument for more. getDocument reads a hit in " +
+                    "full by its id.",
             generateOutputSchema = true,
             annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true)
     )
@@ -47,12 +48,16 @@ public class LookupTools {
             @McpToolParam(description = "Page size; the server applies its own default and maximum", required = false)
             Integer limit,
             @McpToolParam(description = "nextOffset of the previous page", required = false)
-            Integer offset) {
-        log.info("Tool call: lookup valueChars={} limit={} offset={}",
-                value == null ? 0 : value.length(), limit, offset);
+            Integer offset,
+            @McpToolParam(description = "Most sections of one document in the results, default 1. Raise it to " +
+                    "read several sections of a document found; rows of catalogs and tables are not limited",
+                    required = false)
+            Integer perDocument) {
+        log.info("Tool call: lookup valueChars={} limit={} offset={} perDocument={}",
+                value == null ? 0 : value.length(), limit, offset, perDocument);
         final SearchPage page;
         try {
-            page = search.lookup(null, value, limit, offset);
+            page = search.lookup(null, value, limit, offset, perDocument);
         } catch (IOException e) {
             throw new UncheckedIOException("The index could not be read: " + e.getMessage(), e);
         }

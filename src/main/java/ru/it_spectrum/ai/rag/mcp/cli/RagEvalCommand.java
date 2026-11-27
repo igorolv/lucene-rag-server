@@ -4,11 +4,11 @@ import org.springframework.context.ConfigurableApplicationContext;
 import ru.it_spectrum.ai.rag.mcp.config.RagMcpProperties;
 import ru.it_spectrum.ai.rag.mcp.embedding.EmbeddingModels;
 import ru.it_spectrum.ai.rag.mcp.embedding.ModelUnavailableException;
+import ru.it_spectrum.ai.rag.mcp.eval.EvalMode;
 import ru.it_spectrum.ai.rag.mcp.eval.Evaluation;
 import ru.it_spectrum.ai.rag.mcp.eval.QuestionSet;
 import ru.it_spectrum.ai.rag.mcp.eval.References;
 import ru.it_spectrum.ai.rag.mcp.index.IndexStore;
-import ru.it_spectrum.ai.rag.mcp.search.SearchMode;
 import ru.it_spectrum.ai.rag.mcp.search.SearchService;
 
 import java.io.IOException;
@@ -22,24 +22,24 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 /**
- * Measures search on a question set (docs/plan.md section 4, stage 4): searches every question
- * in every mode and reports how high the records the question expects rank. Runs in the
- * application context without the MCP transport, like {@code rag-search} (D42), and searches as the {@code search} tool does except that the response
- * limits of the server do not apply.
+ * Measures search and lookup on a question set (docs/plan.md section 4, stage 4): runs every
+ * entry in its applicable modes and reports how high the expected records rank (and whether any
+ * {@code notExpected} record appears within depth). Runs in the application context without the
+ * MCP transport, like {@code rag-search} (D42), and searches as the {@code search} and
+ * {@code lookup} tools do except that the response limits of the server do not apply.
  *
- * <p>Exit codes: 0 measured, 1 unexpected error, 2 usage, an unknown index or mode, or a
- * question file that cannot be read, 4 an index could not be read, 5 the embedding model a mode
- * needs is missing or is not the one the index was built with.
+ * <p>Exit codes: 0 measured, 1 unexpected error, 2 usage, an unknown index or mode, a bad filter,
+ * or a question file that cannot be read, 4 an index could not be read, 5 the embedding model a
+ * mode needs is missing or is not the one the index was built with.
  */
 public final class RagEvalCommand {
 
     public static final String MODE = "rag-eval";
 
-    /** Records of each search looked at, unless {@code --limit} says otherwise. */
+    /** Records of each call looked at, unless {@code --limit} says otherwise. */
     static final int DEFAULT_DEPTH = 10;
     static final int MAX_DEPTH = 100;
 
@@ -143,7 +143,7 @@ public final class RagEvalCommand {
                 throw new NoSuchFileException(file.toString());
             }
             List<QuestionSet.Question> questions = QuestionSet.read(file);
-            List<SearchMode> chosen = modes(modes, search, collections);
+            List<EvalMode> chosen = modes(modes, search, collections, questions);
             report = new Evaluation(search, new References(refs)).run(collections, questions, chosen, depth, perDocument);
         } catch (ModelUnavailableException e) {
             out.println("RESULT: FAILED (" + e.getMessage() + ")");
@@ -162,18 +162,30 @@ public final class RagEvalCommand {
         return 0;
     }
 
-    /** The modes asked for, or every mode the indexes have. */
-    private static List<SearchMode> modes(String value, SearchService search, List<String> collections) {
+    /** The modes asked for, or every mode applicable to the indexes and question set. */
+    private static List<EvalMode> modes(String value, SearchService search, List<String> collections,
+                                        List<QuestionSet.Question> questions) {
+        List<String> withVectors = search.withVectors(collections);
         if (value == null || value.isBlank()) {
-            List<String> withVectors = search.withVectors(collections);
-            if (withVectors.isEmpty()) {
-                return List.of(SearchMode.LEXICAL);
+            boolean hasLookup = questions.stream().anyMatch(QuestionSet.Question::isLookup);
+            boolean hasSearch = questions.stream().anyMatch(q -> !q.isLookup());
+            boolean hasTextQuery = questions.stream().anyMatch(q -> !q.isLookup() && !q.isFilterOnly());
+            List<EvalMode> result = new ArrayList<>();
+            if (hasSearch || !hasLookup) {
+                result.add(EvalMode.LEXICAL);
+                if (!withVectors.isEmpty() && (hasTextQuery || !hasSearch)) {
+                    result.add(EvalMode.VECTOR);
+                    result.add(EvalMode.HYBRID);
+                }
             }
-            return List.of(SearchMode.LEXICAL, SearchMode.VECTOR, SearchMode.HYBRID);
+            if (hasLookup) {
+                result.add(EvalMode.LOOKUP);
+            }
+            return List.copyOf(result);
         }
-        List<SearchMode> result = new ArrayList<>();
+        List<EvalMode> result = new ArrayList<>();
         for (String name : value.split(",")) {
-            SearchMode mode = SearchMode.parse(name);
+            EvalMode mode = EvalMode.parse(name);
             if (mode != null && !result.contains(mode)) {
                 result.add(mode);
             }
@@ -182,10 +194,9 @@ public final class RagEvalCommand {
             throw new IllegalArgumentException("--modes names no mode");
         }
         // Checked before any search, so that a set whose references name nothing still fails here.
-        List<String> withVectors = search.withVectors(collections);
         List<String> without = new java.util.LinkedHashSet<>(collections).stream()
                 .filter(c -> !withVectors.contains(c)).toList();
-        if ((result.contains(SearchMode.VECTOR) || result.contains(SearchMode.HYBRID)) && withVectors.isEmpty()) {
+        if ((result.contains(EvalMode.VECTOR) || result.contains(EvalMode.HYBRID)) && withVectors.isEmpty()) {
             throw new IllegalArgumentException(String.join(", ", without) + (without.size() == 1 ? " has" : " have")
                     + " no vectors; measure it with lexical");
         }
@@ -195,10 +206,12 @@ public final class RagEvalCommand {
     private static void print(Evaluation.Report report, List<String> groupBy, boolean details, PrintStream out) {
         List<Evaluation.Outcome> outcomes = report.outcomes();
         long measured = report.measured();
+        long skippedByModes = report.skippedByModes();
         out.println("Questions: " + outcomes.size() + " read, " + measured + " measured, "
                 + (outcomes.size() - measured) + " left out (" + report.withoutReferences()
-                + " without references, the others with no reference that names a record)");
-        Map<String, Integer> unreachable = new TreeMap<>();
+                + " without references, the others with no reference that names a record"
+                + (skippedByModes > 0 ? ", " + skippedByModes + " not in the selected modes" : "") + ")");
+        Map<String, Integer> unreachable = new java.util.TreeMap<>();
         outcomes.forEach(o -> o.unreachable().forEach(ref -> unreachable.merge(
                 References.prefix(ref).isEmpty() ? "(no prefix)" : References.prefix(ref) + ":", 1, Integer::sum)));
         if (!unreachable.isEmpty()) {
@@ -206,22 +219,52 @@ public final class RagEvalCommand {
                     + " (" + unreachable.entrySet().stream().map(e -> e.getKey() + " " + e.getValue())
                     .collect(Collectors.joining(", ")) + ")");
         }
+        boolean showFp = report.hasNotExpected();
+        int totalViolated = 0;
+        if (showFp) {
+            List<String> byMode = new ArrayList<>();
+            for (Evaluation.Measures m : report.measures()) {
+                if (m.notExpectedChecked() > 0) {
+                    totalViolated += m.notExpectedViolated();
+                    byMode.add(m.mode().id() + " " + m.notExpectedViolated() + "/" + m.notExpectedChecked());
+                }
+            }
+            out.println("Not-expected violations: " + totalViolated
+                    + (byMode.isEmpty() ? "" : " (" + String.join(", ", byMode) + ")"));
+        }
         out.println();
         int depth = report.depth();
-        table(null, Map.of("", report.measures()), depth, out);
+        table(null, Map.of("", report.measures()), depth, showFp, out);
         for (String key : groupBy) {
             out.println();
-            table(key, report.groups(key), depth, out);
+            table(key, report.groups(key), depth, showFp, out);
         }
         if (details) {
             out.println();
             for (Evaluation.Outcome outcome : outcomes) {
                 StringBuilder line = new StringBuilder(outcome.question().id()).append(':');
-                if (outcome.reachable().isEmpty()) {
+                if (outcome.nanos().isEmpty()) {
                     line.append(" not measured");
                 } else {
-                    outcome.ranks().forEach((mode, rank) -> line.append(' ').append(mode.id()).append(' ')
-                            .append(rank == 0 ? "-" : String.valueOf(rank)));
+                    if (!outcome.ranks().isEmpty()) {
+                        outcome.ranks().forEach((mode, rank) -> line.append(' ').append(mode.id()).append(' ')
+                                .append(rank == 0 ? "-" : String.valueOf(rank)));
+                    } else {
+                        outcome.violations().forEach((mode, list) -> line.append(' ').append(mode.id()).append(' ')
+                                .append(list.isEmpty() ? "ok" : "fail"));
+                    }
+                    List<String> matched = new ArrayList<>();
+                    outcome.violations().forEach((mode, list) -> {
+                        if (!list.isEmpty()) {
+                            String hits = list.stream()
+                                    .map(v -> "@" + v.rank() + " " + String.join("/", v.refs()))
+                                    .collect(Collectors.joining(", "));
+                            matched.add(mode.id() + " [" + hits + "]");
+                        }
+                    });
+                    if (!matched.isEmpty()) {
+                        line.append("; notExpected matched: ").append(String.join(", ", matched));
+                    }
                 }
                 if (!outcome.unreachable().isEmpty()) {
                     line.append("; names no record: ").append(String.join(", ", outcome.unreachable()));
@@ -231,39 +274,62 @@ public final class RagEvalCommand {
         }
         out.println();
         out.println("RESULT: OK (" + measured + " questions measured in " + report.measures().size() + " mode"
-                + (report.measures().size() == 1 ? "" : "s") + ", depth " + depth + ")");
+                + (report.measures().size() == 1 ? "" : "s") + ", depth " + depth
+                + (totalViolated > 0 ? ", " + totalViolated + " notExpected violation"
+                + (totalViolated == 1 ? "" : "s") : "") + ")");
     }
 
     /**
      * The measures of each mode, a line each; with a key, the measures of each group of it, the
      * value of the key in the first column.
      */
-    private static void table(String key, Map<String, List<Evaluation.Measures>> groups, int depth, PrintStream out) {
+    private static void table(String key, Map<String, List<Evaluation.Measures>> groups, int depth,
+                              boolean showFp, PrintStream out) {
         String group = key == null ? "" : "%-" + Math.max(key.length(),
                 groups.keySet().stream().mapToInt(String::length).max().orElse(0)) + "s  ";
         List<Object> header = new ArrayList<>(key == null ? List.of() : List.of(key));
-        header.addAll(List.of("mode", "@1", "@5", "@" + depth, "MRR", "recall@" + depth, "ms/query"));
-        out.println(String.format(Locale.ROOT, group + "%-8s %7s %7s %7s %6s %9s %9s", header.toArray()));
+        header.addAll(showFp
+                ? List.of("mode", "@1", "@5", "@" + depth, "MRR", "recall@" + depth, "fp@" + depth, "ms/query")
+                : List.of("mode", "@1", "@5", "@" + depth, "MRR", "recall@" + depth, "ms/query"));
+        String headerFormat = showFp
+                ? group + "%-8s %7s %7s %7s %6s %9s %8s %9s"
+                : group + "%-8s %7s %7s %7s %6s %9s %9s";
+        out.println(String.format(Locale.ROOT, headerFormat, header.toArray()));
         groups.forEach((value, measures) -> {
             for (Evaluation.Measures m : measures) {
                 List<Object> line = new ArrayList<>(key == null ? List.of() : List.of(value));
-                line.addAll(List.of(m.mode().id(), m.first() + "/" + m.measured(), m.top5() + "/" + m.measured(),
-                        m.top() + "/" + m.measured(), m.mrr(), m.recall(), m.millis()));
-                out.println(String.format(Locale.ROOT, group + "%-8s %7s %7s %7s %6.2f %9.2f %9.0f",
-                        line.toArray()));
+                if (showFp) {
+                    String first = m.measured() == 0 ? "-" : m.first() + "/" + m.measured();
+                    String top5 = m.measured() == 0 ? "-" : m.top5() + "/" + m.measured();
+                    String top = m.measured() == 0 ? "-" : m.top() + "/" + m.measured();
+                    String mrr = m.measured() == 0 ? "-" : String.format(Locale.ROOT, "%.2f", m.mrr());
+                    String recall = m.measured() == 0 ? "-" : String.format(Locale.ROOT, "%.2f", m.recall());
+                    String fp = m.notExpectedChecked() == 0 ? "-"
+                            : m.notExpectedViolated() + "/" + m.notExpectedChecked();
+                    String millis = String.format(Locale.ROOT, "%.0f", m.millis());
+                    line.addAll(List.of(m.mode().id(), first, top5, top, mrr, recall, fp, millis));
+                    out.println(String.format(Locale.ROOT, group + "%-8s %7s %7s %7s %6s %9s %8s %9s",
+                            line.toArray()));
+                } else {
+                    line.addAll(List.of(m.mode().id(), m.first() + "/" + m.measured(), m.top5() + "/" + m.measured(),
+                            m.top() + "/" + m.measured(), m.mrr(), m.recall(), m.millis()));
+                    out.println(String.format(Locale.ROOT, group + "%-8s %7s %7s %7s %6.2f %9.2f %9.0f",
+                            line.toArray()));
+                }
             }
         });
     }
 
     private static void usage(PrintStream out) {
         out.println("Usage: java -jar lucene-rag-server.jar rag-eval <index>[,<index>...] <questions.jsonl>"
-                + " [--limit N] [--modes lexical,vector,hybrid] [--ref prefix=field]... [--per-document N]"
+                + " [--limit N] [--modes lexical,vector,hybrid,lookup] [--ref prefix=field]... [--per-document N]"
                 + " [--group-by key]... [--details]");
-        out.println("Searches every question of a JSONL question set (\"question\", \"expected\", \"id\") and reports");
-        out.println("how high the expected records rank in each mode. A reference is a document key, a record id,");
-        out.println("a source path, or prefix:value matching a field; --ref maps a prefix to a field name.");
+        out.println("Measures every entry of a JSONL question set (\"question\", \"filters\", \"filterExpression\",");
+        out.println("or \"lookup\", with \"expected\", optional \"notExpected\" and \"id\") and reports how high");
+        out.println("the expected records rank in each mode. A reference is a document key, a record id, a source");
+        out.println("path, or prefix:value matching a field; --ref maps a prefix to a field name.");
         out.println("--limit is the depth looked at (default " + DEFAULT_DEPTH + ", at most " + MAX_DEPTH
-                + "); without --modes every mode the indexes have.");
+                + "); without --modes every applicable mode.");
         out.println("--group-by adds the measures of each value of a key of the questions, such as subsystem.");
     }
 }

@@ -15,6 +15,7 @@ import org.apache.lucene.index.TermsEnum;
 import org.apache.lucene.queryparser.simple.SimpleQueryParser;
 import org.apache.lucene.search.BooleanClause;
 import org.apache.lucene.search.BooleanQuery;
+import org.apache.lucene.search.ConstantScoreQuery;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.KnnFloatVectorQuery;
 import org.apache.lucene.search.MatchAllDocsQuery;
@@ -478,14 +479,34 @@ public final class SearchService {
 
     /**
      * Records of which a key field ({@code map.keys}) has the value, compared as filters compare:
-     * without surrounding blanks and ignoring case. Results come in index order.
+     * without surrounding blanks and ignoring case. Results come in index order, with at most one
+     * section per document by default.
      *
-     * @param collections names of built indexes, or {@code null} for all; at least one has key fields
-     * @throws IllegalArgumentException for an unknown index, a blank value or indexes
-     *                                  without key fields
+     * @see #lookup(List, String, Integer, Integer, Integer)
      */
     public SearchPage lookup(List<String> collections, String value, Integer limit, Integer offset)
             throws IOException {
+        return lookup(collections, value, limit, offset, null);
+    }
+
+    /**
+     * Records of which a key field ({@code map.keys}) has the value, compared as filters compare:
+     * without surrounding blanks and ignoring case. Results come in index order, keeping at most
+     * {@code perDocument} sections of one document (the first sections in document order); rows of
+     * catalogs, tables and row formats stand alone and are never dropped (docs/decisions.md D38).
+     *
+     * @param collections names of built indexes, or {@code null} for all; at least one has key fields
+     * @param perDocument the most records of one document in the results; {@code null} for
+     *                    {@value #DEFAULT_PER_DOCUMENT}
+     * @throws IllegalArgumentException for an unknown index, a blank value, a non-positive
+     *                                  {@code perDocument} or indexes without key fields
+     */
+    public SearchPage lookup(List<String> collections, String value, Integer limit, Integer offset,
+                             Integer perDocument) throws IOException {
+        if (perDocument != null && perDocument < 1) {
+            throw new IllegalArgumentException("perDocument must be at least 1");
+        }
+        int perGroup = perDocument == null ? DEFAULT_PER_DOCUMENT : perDocument;
         List<Manifest> manifests = resolve(collections);
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException("value is required");
@@ -499,8 +520,9 @@ public final class SearchService {
                     : String.join(", ", manifests.stream().map(Manifest::name).toList())
                     + " has no key fields to look up (map.keys). Indexes with keys: " + withKeys());
         }
-        Query query = new TermQuery(new Term(IndexFields.LOOKUP, IndexBuilder.filterTerm(value)));
-        return page(manifests, query, null, limit, offset, null, Integer.MAX_VALUE);
+        // Constant score keeps Lucene hits in ascending docID order (first section / lowest ordinal first).
+        Query query = new ConstantScoreQuery(new TermQuery(new Term(IndexFields.LOOKUP, IndexBuilder.filterTerm(value))));
+        return page(manifests, query, null, limit, offset, null, perGroup);
     }
 
     private String withKeys() {

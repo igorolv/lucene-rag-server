@@ -216,7 +216,8 @@ class CommandsTest {
         assertThat(search(DOCS)).isEqualTo(2);
         assertThat(search(DOCS, "x", "--limit", "many")).isEqualTo(2);
         assertThat(search(DOCS, "x", "--per-document", "many")).isEqualTo(2);
-        assertThat(search(DOCS, "--lookup", "x", "--per-document", "2")).isEqualTo(2);
+        assertThat(search(DOCS, "--lookup", "x", "--per-document", "many")).isEqualTo(2);
+        assertThat(search(DOCS, "--lookup", "x", "--mode", "lexical")).isEqualTo(2);
         assertThat(output()).contains("Usage:");
 
         TestKnowledge.build(dataDir);

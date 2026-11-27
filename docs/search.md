@@ -172,7 +172,11 @@ value, as an error text from a screen or a parameter code, and not the words to 
   keys is skipped; when no index has keys, the lookup is an error. `rag-search --lookup` naming
   only indexes without keys is an error that lists the indexes that have keys.
 - Results come in index order, with the passage as the snippet, and are paged and capped like
-  the results of `search`. `getDocument` reads a hit in full.
+  the results of `search`. By default at most one section per document is returned (the first
+  matching section in document order); `perDocument` raises that limit, while standalone rows of
+  catalogs, tables (`split.tableRows`) and row formats are never dropped. `total` still counts
+  every matching record, so a page may end, without `nextOffset`, before `total` is reached.
+  `getDocument` reads a hit in full.
 - With a field name at hand, `search` with `filters` and no query is the same exact match on that
   field alone.
 
@@ -185,11 +189,12 @@ bold words. `mode` says how the page was ranked. `total` counts all matching rec
 candidates in `vector` and `hybrid`); pass `nextOffset` as `offset` with the same arguments for the
 next page.
 
-**One section per document.** By default the results hold only the best ranked section of each
-document; its other sections drop out, so a page shows more different documents instead of
+**One section per document.** By default `search` and `lookup` return at most one section of
+each document (the best ranked section in `search`, the first matching section in document order in
+`lookup`); its other sections drop out, so a page shows more different documents instead of
 several sections of one. `perDocument` (`--per-document` of `rag-search`) raises the number, for
 example to read more of a document already found. It applies to the sections of a document (a
-Markdown source cut by headings). A row of a catalog, a table (`split.tableRows`) or a file of
+Markdown source cut by headings, or a PDF cut by outline). A row of a catalog, a table (`split.tableRows`) or a file of
 another format stands alone and is never dropped. `total` still counts every matching record, so a
 page may end, without `nextOffset`, before `total` is reached.
 
@@ -345,8 +350,8 @@ and its snippet. `--filter name=value` may be repeated; `--filter-expression` ta
 [filter expression](#filter-expressions). `--per-document N` shows up to N sections of a document
 ([Results](#results)). `--mode lexical|vector|hybrid` chooses the
 [mode](#modes); without it the default applies, and the last line names the mode used.
-`--lookup value` makes an [exact lookup](#exact-lookup) instead and takes no query, no filters, no
-expression, no mode and no `--per-document`. Exit codes: 0 searched (also with no matches), 1
+`--lookup value` makes an [exact lookup](#exact-lookup) instead; it accepts `--limit` and
+`--per-document`, and takes no query, no filters, no expression and no mode. Exit codes: 0 searched (also with no matches), 1
 unexpected error, 2 wrong usage, an unknown index, filter field or mode, or an expression that
 does not parse, 4 an index could not be read, 5 the embedding model of an index is missing or
 is not the one it was built with.
@@ -371,11 +376,24 @@ vector      6/17   14/17   17/17   0.55      0.76       120
 hybrid      9/17   15/17   17/17   0.69      0.76        23
 ```
 
-**The question set** is a JSONL file, one question per line: `question` is the text searched,
-`expected` a list of references to the records that answer it, `id` names the question in the
-details. Any other key whose value is a string, a number or a list of them is a value of the
+**The question set** is a JSONL file, one entry per line:
+- `question`: the text searched. May be omitted or blank when `filters` or `filterExpression` is
+  present (filter-only listing, measured in `lexical` mode).
+- `filters`: optional JSON object of `field` to string `value`, passed to `search` as `filters`.
+- `filterExpression`: optional Spring AI filter expression string, passed to `search` as
+  `filterExpression`.
+- `lookup`: optional exact value passed to `lookup` (mutually exclusive with `question`,
+  `filters` and `filterExpression`), measured in its own `lookup` mode.
+- `expected`: a list of references to the records that answer the entry.
+- `notExpected`: optional list of references (same syntax as `expected`) to false-positive records
+  that must not appear within the depth; when present, the report tracks violations in `fp@N`,
+  a `Not-expected violations:` summary line, and `--details`.
+- `id`: names the entry in the details.
+
+Any other key whose value is a string, a number or a list of them is a value of the
 question that `--group-by` groups by, such as `"subsystem": "billing"` or
-`"type": ["how-to", "status"]`; other keys are ignored.
+`"type": ["how-to", "status"]`; `id`, `question`, `filters`, `filterExpression`, `lookup`,
+`expected` and `notExpected` are reserved, and other keys are ignored.
 
 **A reference names a record** when it is
 - the record's document key or id (`article.billing.refunds`);
@@ -396,14 +414,16 @@ question that `--group-by` groups by, such as `"subsystem": "billing"` or
   share of a question's references found within the depth. `ms/query`: the mean time of one
   search; the first vector search includes loading the model.
 
-**Options:** `--limit N` sets the depth (default 10, at most 100). `--modes lexical,hybrid`
-chooses the modes; without it `lexical` is measured, and `vector` and `hybrid` too when at
-least one index has vectors. `--ref prefix=field` may be repeated. `--per-document N` measures
-search with that limit instead of the default 1. `--group-by key` adds a table after the first
+**Options:** `--limit N` sets the depth (default 10, at most 100). `--modes lexical,hybrid,lookup`
+chooses the modes; without it every applicable mode runs (`lexical`, plus `vector` and `hybrid`
+when at least one index has vectors and the set has text queries, and `lookup` when the set has
+`lookup` entries). `--ref prefix=field` may be repeated. `--per-document N` measures
+search and lookup with that limit instead of the default 1. `--group-by key` adds a table after the first
 with the measures of each value of that key, by value in alphabetical order; a question with a
 list of values counts in each of their groups, and the questions without the key make the group
 `(none)`. It may be repeated, a table per key. `--details` adds a line per
-question with its rank in each mode (`-` when not found) and the references that name no record.
+question with its rank in each mode (`-` when not found; `ok`/`fail` when only `notExpected` is
+checked), any `notExpected` matches (`@<rank> <ref>`), and the references that name no record.
 
 Exit codes: 0 measured, 1 unexpected error, 2 wrong usage, an unknown index or mode, or a
 question file that cannot be read, 4 an index could not be read, 5 the embedding model of an
