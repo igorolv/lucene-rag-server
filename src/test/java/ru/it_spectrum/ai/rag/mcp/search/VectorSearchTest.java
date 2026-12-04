@@ -171,6 +171,78 @@ class VectorSearchTest {
     }
 
     @Test
+    void hybridFusesDifferentSectionsOfOneDocumentAtDocumentLevel(@TempDir Path dir) throws IOException {
+        // FakeEmbeddingModel hashes 4-letter prefixes: "quadrant" and "quadruple" share a vector
+        // coordinate while BM25 stems them to different terms, so BM25 and vector pick different
+        // sections of doc.multi. At perDocument=1 their ranks must combine (docs/decisions.md D100).
+        Path src = dir.resolve("src");
+        Files.createDirectories(src);
+        Files.writeString(src.resolve("multi.md"), """
+                ---
+                id: doc.multi
+                title: Multi Section Guide
+                ---
+                ## Alpha
+                exactmatch lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor
+
+                ## Beta
+                quadruple quadruple quadruple quadruple
+                """);
+        Files.writeString(src.resolve("single.md"), """
+                ---
+                id: doc.single
+                title: Single Section Note
+                ---
+                ## Only
+                exactmatch other text here
+                """);
+        Files.writeString(src.resolve("rows.tsv"), "code\tdesc\nR1\texactmatch row one\nR2\texactmatch row two\n");
+        Path indexesFile = dir.resolve("indexes.json");
+        Files.writeString(indexesFile, """
+                {
+                  "models": {
+                    "fake": { "type": "fake", "queryPrefix": "query: ", "passagePrefix": "passage: ", "maxTokens": 512 }
+                  },
+                  "indexes": {
+                    "mix@test": {
+                      "vectors": { "model": "fake" },
+                      "sources": [
+                        { "path": "%s", "format": "markdown", "include": "*.md", "split": { "level": "h2" } },
+                        { "path": "%s", "format": "tsv", "include": "*.tsv",
+                          "map": { "id": "row:{column.code}", "title": "{column.code}", "text": "{column.desc}" } }
+                      ]
+                    }
+                  }
+                }
+                """.formatted(src.toString().replace("\\", "/"), src.toString().replace("\\", "/")));
+        EmbeddingModels localModels = FakeEmbeddingModel.models(dir, "fake");
+        for (IndexDefinition def : StepRegistry.builtIn().checked(IndexesLoader.load(indexesFile, n -> null))) {
+            IndexBuilder.build(def, StepRegistry.builtIn(), localModels, dir, "test");
+        }
+        SearchService localSearch = new SearchService(new IndexStore(dir), new RagMcpProperties(dir.toString(), null),
+                localModels);
+
+        SearchPage lexical = localSearch.search(List.of("mix@test"), "exactmatch quadrant", null, 10, null, "lexical");
+        SearchPage vector = localSearch.search(List.of("mix@test"), "exactmatch quadrant", null, 10, null, "vector");
+        assertThat(ids(lexical)).contains("doc.multi#alpha").doesNotContain("doc.multi#beta");
+        assertThat(ids(vector)).first().isEqualTo("doc.multi#beta");
+
+        SearchPage hybrid = localSearch.search(List.of("mix@test"), "exactmatch quadrant", null, null, 10, null,
+                "hybrid", 1);
+        assertThat(hybrid.hits()).extracting(SearchHit::document).contains("doc.multi");
+        SearchHit multi = hybrid.hits().stream().filter(h -> "doc.multi".equals(h.document())).findFirst().orElseThrow();
+        // Combined score from both lists exceeds a single list's rank-1 contribution 1 / (RRF_K + 1).
+        assertThat(multi.score()).isGreaterThan(1f / (SearchService.RRF_K + 1) + 1e-6f);
+        // Standalone TSV rows from one file are never collapsed into one group.
+        assertThat(ids(hybrid)).contains("row:R1", "row:R2");
+
+        // With perDocument > 1, both sections of doc.multi may appear.
+        SearchPage expanded = localSearch.search(List.of("mix@test"), "exactmatch quadrant", null, null, 10, null,
+                "hybrid", 2);
+        assertThat(ids(expanded)).contains("doc.multi#alpha", "doc.multi#beta");
+    }
+
+    @Test
     void anotherModelFailsVectorSearchAndLexicalStillWorks(@TempDir Path otherModels) throws IOException {
         Path dir = otherModels.resolve(EmbeddingModels.MODELS_DIR).resolve("fake");
         Files.createDirectories(dir);

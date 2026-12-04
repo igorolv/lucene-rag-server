@@ -80,14 +80,20 @@ group ([indexes.md](indexes.md#building)).
   once loaded, also other files than the index was built with. The first search that needs
   the model loads it, which takes a few seconds; a model whose files are replaced is seen after a
   restart.
-- **Fusion:** a record at rank *r* of a list scores 1 / (60 + *r*) for that list, and the scores
-  of the lists add up (`TopDocs.rrf` of Lucene). Indexes built with the same model are one
-  vector list; indexes of different models are separate lists.
+- **Fusion:** a record (or document group) at rank *r* of a list scores 1 / (20 + *r*) for that
+  list, and the scores of the lists add up (docs/decisions.md D100). Indexes built with the same
+  model are one vector list; indexes of different models are separate lists. With the default
+  `perDocument: 1`, each list is collapsed to its best section per document (leaving standalone
+  catalog, table and row-format records separate) before fusion so BM25 and vector hits on
+  different sections of one document combine; the returned section comes from the list with the
+  larger contribution (ties go to BM25 for snippet highlighting). With `perDocument > 1`, lists are
+  fused per record (`TopDocs.rrf`) and then capped per document.
 - **Scores:** in `lexical` the BM25 score; in `vector` the cosine similarity scaled to 0…1; in
-  `hybrid` the fusion score, below 0.04. Compare scores within one search only.
-- **Candidates:** each list of a `vector` or `hybrid` search contributes its best 100 records
-  (more when a page reaches further), so `total` is the number of fused candidates, not of all
-  matches, and paging ends there.
+  `hybrid` the fusion score, below 0.10. Compare scores within one search only.
+- **Candidates:** each list of a `vector` or `hybrid` search contributes its best 100 records or
+  distinct documents (more when a page reaches further; with `perDocument: 1` in `hybrid`, BM25
+  fetches deep enough for 100 distinct groups and kNN fetches 200 candidates before collapsing),
+  so `total` is the number of fused candidates, not of all matches, and paging ends there.
 
 ## Queries
 

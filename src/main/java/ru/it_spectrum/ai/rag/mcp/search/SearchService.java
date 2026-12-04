@@ -49,6 +49,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -94,8 +95,8 @@ public final class SearchService {
      */
     static final int CANDIDATES = 100;
 
-    /** The constant of reciprocal rank fusion: a record at rank r of a list scores 1 / (k + r). */
-    static final int RRF_K = 60;
+    /** The constant of reciprocal rank fusion: a record at rank r of a list scores 1 / (k + r) (docs/decisions.md D100). */
+    static final int RRF_K = 20;
 
     /** Records of one document a page holds when a call does not say. */
     public static final int DEFAULT_PER_DOCUMENT = 1;
@@ -403,7 +404,17 @@ public final class SearchService {
     /**
      * One page of a vector or hybrid search. Each model ranks the nearest records of its
      * indexes; a hybrid search adds the BM25 list; several lists are fused by reciprocal rank
-     * fusion (docs/decisions.md D12). Indexes without vectors take part in the BM25 list only.
+     * fusion (docs/decisions.md D12, D100). Indexes without vectors take part in the BM25 list
+     * only.
+     *
+     * <p>When {@code perGroup == 1} (the default, D38) and more than one list is fused, each list
+     * is collapsed to its best record per group ({@link IndexFields#STORED_GROUP} within its index)
+     * before fusion, so different sections of one multi-section document combine their BM25 and
+     * vector ranks while standalone rows (catalogs, tables, row formats) stay separate. The
+     * representative section returned for a group is taken from the list that contributed more to
+     * its fused score (ties go to the first list, BM25, for snippet highlighting). When
+     * {@code perGroup > 1}, lists are fused per record with {@link TopDocs#rrf} and then capped per
+     * group.
      */
     private SearchPage fused(List<Manifest> manifests, SearchMode mode, String text, Query lexical, Query filter,
                              Query textQuery, Integer limit, Integer offset, int perGroup) throws IOException {
@@ -421,20 +432,119 @@ public final class SearchService {
         for (var group : groups.entrySet()) {
             queries.put(group.getKey(), queryVector(manifests.get(group.getValue().getFirst()), text));
         }
+        boolean docLevel = perGroup == 1 && (mode == SearchMode.HYBRID ? 1 : 0) + groups.size() > 1;
         try (Opened opened = open(manifests)) {
             IndexSearcher searcher = new IndexSearcher(opened.reader);
+            Map<Integer, String> keyCache = docLevel ? new HashMap<>() : Map.of();
             List<TopDocs> lists = new ArrayList<>();
             if (mode == SearchMode.HYBRID) {
-                lists.add(searcher.search(lexical, window));
+                lists.add(docLevel
+                        ? lexicalForGroups(searcher, lexical, window, keyCache)
+                        : searcher.search(lexical, window));
             }
+            int vecWindow = docLevel ? window * 2 : window;
             for (var group : groups.entrySet()) {
-                lists.add(nearest(opened, group.getValue(), queries.get(group.getKey()), filter, window));
+                lists.add(nearest(opened, group.getValue(), queries.get(group.getKey()), filter, vecWindow));
             }
-            TopDocs top = lists.size() == 1 ? lists.getFirst()
-                    : TopDocs.rrf(window, RRF_K, lists.toArray(TopDocs[]::new));
+            if (lists.size() == 1) {
+                TopDocs top = lists.getFirst();
+                List<ScoreDoc> ranked = limited(searcher, top.scoreDocs, perGroup, Integer.MAX_VALUE);
+                return collect(searcher, ranked, top.scoreDocs.length, ranked.size(), textQuery, skip, pageSize, mode);
+            }
+            if (docLevel) {
+                List<ScoreDoc> ranked = rrfByGroup(searcher, lists, RRF_K, window, keyCache);
+                return collect(searcher, ranked, ranked.size(), ranked.size(), textQuery, skip, pageSize, mode);
+            }
+            TopDocs top = TopDocs.rrf(window, RRF_K, lists.toArray(TopDocs[]::new));
             List<ScoreDoc> ranked = limited(searcher, top.scoreDocs, perGroup, Integer.MAX_VALUE);
             return collect(searcher, ranked, top.scoreDocs.length, ranked.size(), textQuery, skip, pageSize, mode);
         }
+    }
+
+    /**
+     * Searches {@code lexical} deep enough to collect at least {@code wantedGroups} distinct groups
+     * (or all matching records when fewer groups exist).
+     */
+    private static TopDocs lexicalForGroups(IndexSearcher searcher, Query lexical, int wantedGroups,
+                                            Map<Integer, String> keyCache) throws IOException {
+        int total = searcher.count(lexical);
+        if (total == 0) {
+            return new TopDocs(new TotalHits(0, TotalHits.Relation.EQUAL_TO), new ScoreDoc[0]);
+        }
+        int depth = Math.min(total, wantedGroups * 2);
+        while (true) {
+            TopDocs top = searcher.search(lexical, Math.max(1, depth));
+            Set<String> seen = new HashSet<>();
+            for (ScoreDoc scoreDoc : top.scoreDocs) {
+                seen.add(groupKey(searcher, scoreDoc.doc, keyCache));
+                if (seen.size() >= wantedGroups) {
+                    return top;
+                }
+            }
+            if (top.scoreDocs.length < depth || depth >= total) {
+                return top;
+            }
+            depth = (int) Math.min(total, (long) depth * 4);
+        }
+    }
+
+    /** The deduplication key of a record: its index and {@link IndexFields#STORED_GROUP}. */
+    private static String groupKey(IndexSearcher searcher, int docId, Map<Integer, String> keyCache)
+            throws IOException {
+        String cached = keyCache.get(docId);
+        if (cached != null) {
+            return cached;
+        }
+        Document doc = searcher.storedFields().document(docId, Set.of(IndexFields.STORED_GROUP, IndexFields.INDEX));
+        String group = doc.get(IndexFields.STORED_GROUP);
+        String key = doc.get(IndexFields.INDEX) + "\u0000" + (group == null ? "#" + docId : group);
+        keyCache.put(docId, key);
+        return key;
+    }
+
+    /**
+     * Reciprocal rank fusion at group level (docs/decisions.md D100). Each list contributes at most
+     * {@code window} distinct groups ranked 1..N; for each group the representative record is the
+     * one from the list with the highest single-list contribution (ties keep the earlier list).
+     */
+    private static List<ScoreDoc> rrfByGroup(IndexSearcher searcher, List<TopDocs> lists, int k, int window,
+                                             Map<Integer, String> keyCache) throws IOException {
+        final class Acc {
+            double score;
+            double bestContrib = -1.0;
+            int bestDoc;
+        }
+        Map<String, Acc> accs = new HashMap<>();
+        for (TopDocs list : lists) {
+            Set<String> seenInList = new HashSet<>();
+            int rank = 0;
+            for (ScoreDoc scoreDoc : list.scoreDocs) {
+                String key = groupKey(searcher, scoreDoc.doc, keyCache);
+                if (!seenInList.add(key)) {
+                    continue;
+                }
+                rank++;
+                double contrib = 1.0 / (k + rank);
+                Acc acc = accs.computeIfAbsent(key, ignored -> new Acc());
+                acc.score += contrib;
+                if (contrib > acc.bestContrib) {
+                    acc.bestContrib = contrib;
+                    acc.bestDoc = scoreDoc.doc;
+                }
+                if (rank >= window) {
+                    break;
+                }
+            }
+        }
+        List<Acc> sorted = new ArrayList<>(accs.values());
+        sorted.sort(Comparator.comparingDouble((Acc a) -> a.score).reversed().thenComparingInt(a -> a.bestDoc));
+        int size = Math.min(window, sorted.size());
+        List<ScoreDoc> result = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            Acc a = sorted.get(i);
+            result.add(new ScoreDoc(a.bestDoc, (float) a.score));
+        }
+        return result;
     }
 
     /** The query embedded by the model of an index, checked against its manifest. */
