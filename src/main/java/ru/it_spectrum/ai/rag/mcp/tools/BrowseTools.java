@@ -87,6 +87,6 @@ public class BrowseTools {
 
     static SearchHitInfo info(SearchHit hit) {
         return new SearchHitInfo(hit.address(), hit.breadcrumb(), hit.source(), hit.score(),
-                hit.snippet());
+                hit.snippet(), hit.fields());
     }
 }

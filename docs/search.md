@@ -189,9 +189,9 @@ value, as an error text from a screen or a parameter code, and not the words to 
 ## Results
 
 `search` returns a page of hits, best first: `id`, `breadcrumb`, `source` (the file, relative to
-its source), `score` and a `snippet` — part of the passage around the matches of the
+its source), `score`, a `snippet` — part of the passage around the matches of the
 query's words, with the matches in `**bold**`; a passage found by its vector alone may have no
-bold words. `mode` says how the page was ranked. `total` counts all matching records (fused
+bold words — and `fields` (the document's fields, name to values). `mode` says how the page was ranked. `total` counts all matching records (fused
 candidates in `vector` and `hybrid`); pass `nextOffset` as `offset` with the same arguments for the
 next page.
 

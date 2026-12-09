@@ -62,7 +62,7 @@ public class LookupTools {
             throw new UncheckedIOException("The index could not be read: " + e.getMessage(), e);
         }
         List<SearchHitInfo> hits = page.hits().stream().map(hit -> new SearchHitInfo(hit.address(),
-                hit.breadcrumb(), hit.source(), hit.score(), hit.snippet())).toList();
+                hit.breadcrumb(), hit.source(), hit.score(), hit.snippet(), hit.fields())).toList();
         return new SearchResult(page.total(), hits, page.nextOffset(), page.truncated(), null, null);
     }
 }

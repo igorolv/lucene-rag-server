@@ -2,6 +2,9 @@ package ru.it_spectrum.ai.rag.mcp.api;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import java.util.List;
+import java.util.Map;
+
 @Schema(description = "One search result")
 public record SearchHitInfo(
         @Schema(description = "Record id; pass it to getDocument for the full text",
@@ -18,5 +21,8 @@ public record SearchHitInfo(
         float score,
         @Schema(description = "Part of the passage around the matches, matches in **bold**",
                 nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-        String snippet) {
+        String snippet,
+        @Schema(description = "Document fields: name to values",
+                nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        Map<String, List<String>> fields) {
 }

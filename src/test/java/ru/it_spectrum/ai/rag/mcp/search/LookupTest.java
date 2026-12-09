@@ -174,9 +174,14 @@ class LookupTest {
         assertThat(rows.total()).isEqualTo(3);
         assertThat(rows.hits()).hasSize(3);
 
-        // LookupTools forwards perDocument symmetrically to SearchTools.
+        // LookupTools forwards perDocument symmetrically to SearchTools and includes fields on hits.
         LookupTools tools = new LookupTools(service);
-        assertThat(tools.lookup("PAYMENT", 50, null, null).hits()).hasSize(2);
+        var defaultHits = tools.lookup("PAYMENT", 50, null, null).hits();
+        assertThat(defaultHits).hasSize(2);
+        assertThat(defaultHits).allSatisfy(hit -> {
+            assertThat(hit.fields()).containsEntry("kind", List.of("article"));
+            assertThat(hit.fields().get("tables")).contains("PAYMENT");
+        });
         assertThat(tools.lookup("PAYMENT", 50, null, 2).hits()).hasSize(4);
 
         assertThatThrownBy(() -> service.lookup(List.of("articles@billing"), "PAYMENT", 50, null, 0))
