@@ -1,7 +1,7 @@
 # docs/plan.md — idea, architecture and stages
 
 Read this for any design question and when starting or finishing a stage. Decisions and their
-reasons are in `docs/decisions.md` (cited here as D1…D99; agent proposals as P36 onwards).
+reasons are in `docs/decisions.md` (cited here as D1…D101; agent proposals as P36 onwards).
 
 ## 1. Idea
 
@@ -331,8 +331,10 @@ parser modules and `poi-ooxml-full` instead of Tika's standard parser package (4
 - `IndexBuilder` reads each item with `SourceDocumentReader` and writes it through its
   `DocumentWriter`, which checks unique ids and collects the field and key names; a reader or a
   writer throws `UncheckedIOException` where the interfaces allow no `IOException`.
-- The `filters` map of `search` is turned into a Spring AI expression (equality joined by "and")
-  and joined to `filterExpression` by "and", so one conversion serves both.
+- The `filters` map of `search` and `lookup` is turned into a Spring AI expression (equality
+  joined by "and") and joined to `filterExpression` by "and", so one conversion serves both
+  tools (D30, D101). Lookup adds it to the exact-key Lucene query before counting, collapsing
+  and paging, retaining constant-score index order and the existing index schema.
 - The indexer embeds the `Document`s it writes: `RecordContentFormatter` gives the passage prefix,
   the breadcrumb, a blank line and the text for `MetadataMode.EMBED`, and that string is also the
   key of the embedding cache. `VectorModel.embed` batches the documents and calls the model per

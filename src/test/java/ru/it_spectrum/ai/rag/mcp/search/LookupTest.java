@@ -69,41 +69,44 @@ class LookupTest {
 
     @Test
     void aValueIsFoundInWhicheverKeyFieldHasIt() throws IOException {
-        assertThat(titles(search.lookup(List.of(CATALOGS), "2003", null, null))).containsExactly("Очередь разбора");
-        assertThat(titles(search.lookup(List.of(CATALOGS), "checkAmount", null, null)))
+        assertThat(titles(search.lookup(List.of(CATALOGS), "2003", null, null, null, null, null)))
+                .containsExactly("Очередь разбора");
+        assertThat(titles(search.lookup(List.of(CATALOGS), "checkAmount", null, null, null, null, null)))
                 .containsExactly("Сумма платежа должна быть больше нуля");
-        assertThat(titles(search.lookup(List.of(CATALOGS), "unrecognized", null, null)))
+        assertThat(titles(search.lookup(List.of(CATALOGS), "unrecognized", null, null, null, null, null)))
                 .as("case is ignored").containsExactly("не распознан");
-        assertThat(titles(search.lookup(List.of(CATALOGS), "  Сумма платежа должна быть больше нуля ", null, null)))
+        assertThat(titles(search.lookup(List.of(CATALOGS), "  Сумма платежа должна быть больше нуля ",
+                null, null, null, null, null)))
                 .as("a whole text, blanks around it ignored").hasSize(1);
     }
 
     @Test
     void onlyWholeValuesOfKeyFieldsMatch() throws IOException {
-        assertThat(search.lookup(List.of(CATALOGS), "Сумма платежа", null, null).total())
+        assertThat(search.lookup(List.of(CATALOGS), "Сумма платежа", null, null, null, null, null).total())
                 .as("a part of a value").isZero();
-        assertThat(search.lookup(List.of(CATALOGS), "error", null, null).total())
+        assertThat(search.lookup(List.of(CATALOGS), "error", null, null, null, null, null).total())
                 .as("kind is a field but not a key").isZero();
     }
 
     @Test
     void indexesWithoutKeysAreSkippedOrRefused() throws IOException {
-        assertThat(search.lookup(List.of(CATALOGS, NOTES), "2003", null, null).total()).isEqualTo(1);
-        assertThat(search.lookup(null, "2003", null, null).total()).as("without names: every index").isEqualTo(1);
-        assertThatThrownBy(() -> search.lookup(List.of(NOTES), "2003", null, null))
+        assertThat(search.lookup(List.of(CATALOGS, NOTES), "2003", null, null, null, null, null).total()).isEqualTo(1);
+        assertThat(search.lookup(null, "2003", null, null, null, null, null).total())
+                .as("without names: every index").isEqualTo(1);
+        assertThatThrownBy(() -> search.lookup(List.of(NOTES), "2003", null, null, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("has no key fields", "Indexes with keys: " + CATALOGS);
-        assertThatThrownBy(() -> search.lookup(List.of(CATALOGS), " ", null, null))
+        assertThatThrownBy(() -> search.lookup(List.of(CATALOGS), " ", null, null, null, null, null))
                 .hasMessageContaining("value is required");
-        assertThatThrownBy(() -> search.lookup(List.of("absent@billing"), "x", null, null))
+        assertThatThrownBy(() -> search.lookup(List.of("absent@billing"), "x", null, null, null, null, null))
                 .hasMessageContaining("Unknown index");
     }
 
     @Test
     void aPageHoldsAtMostTheLimit() throws IOException {
-        SearchPage page = search.lookup(List.of(CATALOGS), "ValidationException", 1, null);
+        SearchPage page = search.lookup(List.of(CATALOGS), "ValidationException", null, null, 1, null, null);
         assertThat(page.total()).as("call is not a key").isZero();
-        SearchPage menu = search.lookup(List.of(CATALOGS), "billing-payments", 1, null);
+        SearchPage menu = search.lookup(List.of(CATALOGS), "billing-payments", null, null, 1, null, null);
         assertThat(menu.hits()).extracting(SearchHit::title).containsExactly("Платежи");
         assertThat(menu.nextOffset()).isNull();
     }
@@ -143,7 +146,7 @@ class LookupTest {
         SearchService service = new SearchService(new IndexStore(dir), new RagMcpProperties(dir.toString(), null));
 
         // 4 sections of payments.md + 3 sections of refunds.md = 7 records matching PAYMENT.
-        SearchPage collapsed = service.lookup(List.of("articles@billing"), "payment", 50, null);
+        SearchPage collapsed = service.lookup(List.of("articles@billing"), "payment", null, null, 50, null, null);
         assertThat(collapsed.total()).isEqualTo(7);
         assertThat(collapsed.hits()).hasSize(2);
         assertThat(collapsed.hits()).extracting(SearchHit::document)
@@ -151,18 +154,18 @@ class LookupTest {
         assertThat(collapsed.hits()).extracting(SearchHit::ordinal).containsExactly(0, 0);
         assertThat(collapsed.nextOffset()).isNull();
 
-        SearchPage twoPerDoc = service.lookup(List.of("articles@billing"), "PAYMENT", 50, null, 2);
+        SearchPage twoPerDoc = service.lookup(List.of("articles@billing"), "PAYMENT", null, null, 50, null, 2);
         assertThat(twoPerDoc.total()).isEqualTo(7);
         assertThat(twoPerDoc.hits()).hasSize(4);
         assertThat(twoPerDoc.hits().stream().collect(Collectors.groupingBy(SearchHit::document, Collectors.counting()))
                 .values()).containsExactlyInAnyOrder(2L, 2L);
         assertThat(twoPerDoc.hits()).extracting(SearchHit::ordinal).containsExactly(0, 1, 0, 1);
 
-        SearchPage all = service.lookup(List.of("articles@billing"), "PAYMENT", 50, null, 50);
+        SearchPage all = service.lookup(List.of("articles@billing"), "PAYMENT", null, null, 50, null, 50);
         assertThat(all.hits()).hasSize(7);
 
-        SearchPage page1 = service.lookup(List.of("articles@billing"), "PAYMENT", 1, null);
-        SearchPage page2 = service.lookup(List.of("articles@billing"), "PAYMENT", 1, page1.nextOffset());
+        SearchPage page1 = service.lookup(List.of("articles@billing"), "PAYMENT", null, null, 1, null, null);
+        SearchPage page2 = service.lookup(List.of("articles@billing"), "PAYMENT", null, null, 1, page1.nextOffset(), null);
         assertThat(page1.total()).isEqualTo(7);
         assertThat(page1.hits()).extracting(SearchHit::document).containsExactly("article.billing.payments");
         assertThat(page1.nextOffset()).isEqualTo(1);
@@ -170,21 +173,21 @@ class LookupTest {
         assertThat(page2.nextOffset()).isNull();
 
         // Standalone catalog rows are not collapsed at the default perDocument = 1.
-        SearchPage rows = service.lookup(List.of("rows@billing"), "error", 50, null);
+        SearchPage rows = service.lookup(List.of("rows@billing"), "error", null, null, 50, null, null);
         assertThat(rows.total()).isEqualTo(3);
         assertThat(rows.hits()).hasSize(3);
 
         // LookupTools forwards perDocument symmetrically to SearchTools and includes fields on hits.
         LookupTools tools = new LookupTools(service);
-        var defaultHits = tools.lookup("PAYMENT", 50, null, null).hits();
+        var defaultHits = tools.lookup("PAYMENT", null, null, 50, null, null).hits();
         assertThat(defaultHits).hasSize(2);
         assertThat(defaultHits).allSatisfy(hit -> {
             assertThat(hit.fields()).containsEntry("kind", List.of("article"));
             assertThat(hit.fields().get("tables")).contains("PAYMENT");
         });
-        assertThat(tools.lookup("PAYMENT", 50, null, 2).hits()).hasSize(4);
+        assertThat(tools.lookup("PAYMENT", null, null, 50, null, 2).hits()).hasSize(4);
 
-        assertThatThrownBy(() -> service.lookup(List.of("articles@billing"), "PAYMENT", 50, null, 0))
+        assertThatThrownBy(() -> service.lookup(List.of("articles@billing"), "PAYMENT", null, null, 50, null, 0))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("perDocument");
     }
 }

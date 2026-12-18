@@ -37,11 +37,8 @@ public class KnowledgeTools {
     }
 
     @McpTool(
-            description = "Describe the knowledge this server holds: its projects with their record counts and " +
-                    "its parts, each with what it holds, its record count, the fields search can filter by and, " +
-                    "for a field with few values, those values and their record counts. Calling it is not " +
-                    "required: search covers all the knowledge without it. Use it to learn which fields and " +
-                    "values narrow a search, e.g. filters {\"kind\": \"term\"} or {\"project\": \"billing\"}.",
+            description = "Discover what information is available, which fields can be used in filters, " +
+                    "and which key fields lookup searches. No need to call before every search.",
             generateOutputSchema = true,
             annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true)
     )

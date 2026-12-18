@@ -75,10 +75,10 @@ class GlossaryTest {
 
     @Test
     void aTermIsFoundByItsAbbreviation() throws IOException {
-        assertThat(search.lookup(null, "ор", null, null).hits()).extracting(SearchHit::id)
+        assertThat(search.lookup(null, "ор", null, null, null, null, null).hits()).extracting(SearchHit::id)
                 .containsExactly("term:GL-003");
-        assertThat(search.lookup(null, "GL-004", null, null).hits()).extracting(SearchHit::breadcrumb)
+        assertThat(search.lookup(null, "GL-004", null, null, null, null, null).hits()).extracting(SearchHit::breadcrumb)
                 .containsExactly("Словарь терминов › Частичный возврат › ЧВ");
-        assertThat(search.lookup(List.of(GLOSSARY), "—", null, null).total()).isZero();
+        assertThat(search.lookup(List.of(GLOSSARY), "—", null, null, null, null, null).total()).isZero();
     }
 }

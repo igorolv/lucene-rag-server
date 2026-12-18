@@ -589,30 +589,21 @@ public final class SearchService {
 
     /**
      * Records of which a key field ({@code map.keys}) has the value, compared as filters compare:
-     * without surrounding blanks and ignoring case. Results come in index order, with at most one
-     * section per document by default.
-     *
-     * @see #lookup(List, String, Integer, Integer, Integer)
-     */
-    public SearchPage lookup(List<String> collections, String value, Integer limit, Integer offset)
-            throws IOException {
-        return lookup(collections, value, limit, offset, null);
-    }
-
-    /**
-     * Records of which a key field ({@code map.keys}) has the value, compared as filters compare:
      * without surrounding blanks and ignoring case. Results come in index order, keeping at most
      * {@code perDocument} sections of one document (the first sections in document order); rows of
      * catalogs, tables and row formats stand alone and are never dropped (docs/decisions.md D38).
      *
      * @param collections names of built indexes, or {@code null} for all; at least one has key fields
+     * @param filters exact field values, joined with the expression by AND; null for none
+     * @param filterExpression Spring AI expression, parsed and validated as in search; blank or null for none
      * @param perDocument the most records of one document in the results; {@code null} for
      *                    {@value #DEFAULT_PER_DOCUMENT}
-     * @throws IllegalArgumentException for an unknown index, a blank value, a non-positive
+     * @throws IllegalArgumentException for an unknown index or filter field, an invalid filter, a blank value, a non-positive
      *                                  {@code perDocument} or indexes without key fields
      */
-    public SearchPage lookup(List<String> collections, String value, Integer limit, Integer offset,
-                             Integer perDocument) throws IOException {
+    public SearchPage lookup(List<String> collections, String value, Map<String, String> filters,
+                             String filterExpression, Integer limit, Integer offset, Integer perDocument)
+            throws IOException {
         if (perDocument != null && perDocument < 1) {
             throw new IllegalArgumentException("perDocument must be at least 1");
         }
@@ -630,8 +621,15 @@ public final class SearchService {
                     : String.join(", ", manifests.stream().map(Manifest::name).toList())
                     + " has no key fields to look up (map.keys). Indexes with keys: " + withKeys());
         }
+        Query filter = filter(manifests, filters, filterExpression);
+        var builder = new BooleanQuery.Builder();
+        builder.add(new TermQuery(new Term(IndexFields.LOOKUP, IndexBuilder.filterTerm(value))),
+                BooleanClause.Occur.MUST);
+        if (filter != null) {
+            builder.add(filter, BooleanClause.Occur.FILTER);
+        }
         // Constant score keeps Lucene hits in ascending docID order (first section / lowest ordinal first).
-        Query query = new ConstantScoreQuery(new TermQuery(new Term(IndexFields.LOOKUP, IndexBuilder.filterTerm(value))));
+        Query query = new ConstantScoreQuery(builder.build());
         return page(manifests, query, null, limit, offset, null, perGroup);
     }
 

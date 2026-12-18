@@ -326,7 +326,8 @@ public final class RagEvalCommand {
                 + " [--group-by key]... [--details]");
         out.println("Measures every entry of a JSONL question set (\"question\", \"filters\", \"filterExpression\",");
         out.println("or \"lookup\", with \"expected\", optional \"notExpected\" and \"id\") and reports how high");
-        out.println("the expected records rank in each mode. A reference is a document key, a record id, a source");
+        out.println("the expected records rank in each mode. Filters may accompany lookup, but question may not.");
+        out.println("A reference is a document key, a record id, a source");
         out.println("path, or prefix:value matching a field; --ref maps a prefix to a field name.");
         out.println("--limit is the depth looked at (default " + DEFAULT_DEPTH + ", at most " + MAX_DEPTH
                 + "); without --modes every applicable mode.");

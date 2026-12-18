@@ -23,7 +23,7 @@ import java.util.TreeMap;
  *       <em>unreachable</em>: no search can find it, so it is reported apart and left out of the
  *       expected-rank measures. An entry with no reachable {@code expected} reference and no
  *       {@code notExpected} reference is left out of measurement.</li>
- *   <li>Filter-only entries (no {@code question}, with {@code filters} and/or
+ *   <li>Filter-only entries (no {@code question} or {@code lookup}, with {@code filters} and/or
  *       {@code filterExpression}) run in {@code lexical} mode only; {@code lookup} entries run in
  *       {@code lookup} mode only; text queries run in {@code lexical}, {@code vector} and
  *       {@code hybrid}.</li>
@@ -216,7 +216,8 @@ public final class Evaluation {
                     final SearchPage page;
                     try {
                         page = mode == EvalMode.LOOKUP
-                                ? search.lookup(collections, question.lookup(), depth, 0, perDocument)
+                                ? search.lookup(collections, question.lookup(), question.filters(),
+                                        question.filterExpression(), depth, 0, perDocument)
                                 : search.search(collections, question.question(),
                                         question.filters().isEmpty() ? null : question.filters(),
                                         question.filterExpression(), depth, 0, mode.searchMode().id(), perDocument);

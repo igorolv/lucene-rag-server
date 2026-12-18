@@ -195,6 +195,11 @@ rag-search docs@billing "payment status" --filter kind=playbook
 rag-search catalogs@billing --lookup PAYMENT_STATUS_ENUM
 ```
 
+When several documents share a key, add `--filter name=value` and/or `--filter-expression` to
+`--lookup` to select the intended metadata scope before results are limited. Check that a matching
+document still appears with a small `--limit`; use the same filters with `lookup` in eval entries
+([Exact lookup](search.md#exact-lookup)).
+
 For knowledge that will be used for a while, write a question set: a JSONL file, a line per
 question with the records that answer it, kept with the project (for example
 `eval/questions.jsonl`), and measure it with `rag-eval`

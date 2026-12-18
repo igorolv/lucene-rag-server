@@ -51,10 +51,24 @@ class LookupCommandTest {
     }
 
     @Test
-    void lookupTakesNoQueryOrFiltersAndNeedsKeys() {
+    void lookupTakesNoQueryOrModeAndNeedsKeys() {
         assertThat(search(2, LookupTestData.CATALOGS, "words", "--lookup", "2003")).contains("Usage:");
-        assertThat(search(2, LookupTestData.CATALOGS, "--lookup", "2003", "--filter", "id=2003")).contains("Usage:");
+        assertThat(search(2, LookupTestData.CATALOGS, "--lookup", "2003", "--mode", "lexical")).contains("Usage:");
         assertThat(search(2, LookupTestData.NOTES, "--lookup", "2003")).contains("has no key fields");
+    }
+
+    @Test
+    void lookupAcceptsFiltersAndExpressionsTogether() {
+        assertThat(search(0, LookupTestData.CATALOGS, "--lookup", "2003", "--filter", "id=2003"))
+                .contains("RESULT: OK (1 found, 1 shown)");
+        assertThat(search(0, LookupTestData.CATALOGS, "--lookup", "2003", "--filter-expression", "id == '2003'"))
+                .contains("RESULT: OK (1 found, 1 shown)");
+        assertThat(search(0, LookupTestData.CATALOGS, "--lookup", "2003", "--filter", "id=2003",
+                "--filter-expression", "id == 'other'" )).contains("RESULT: OK (0 found, 0 shown)");
+        assertThat(search(2, LookupTestData.CATALOGS, "--lookup", "2003", "--filter", "unknown=x"))
+                .contains("Unknown filter field");
+        assertThat(search(2, LookupTestData.CATALOGS, "--lookup", "2003", "--filter-expression", "id =="))
+                .contains("not a filter expression");
     }
 
     @Test

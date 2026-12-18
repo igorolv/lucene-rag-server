@@ -37,19 +37,15 @@ public class SearchTools {
     }
 
     @McpTool(
-            description = "Find passages in all the knowledge of this server. The query is plain words or a question " +
-                    "in any language of the texts. Lexical mode matches words: word forms match, \"quoted words\" " +
-                    "are a phrase, and records matching more of the words rank higher. Vector mode finds passages " +
-                    "close in meaning even without shared words; hybrid, the default, fuses both. Narrow the " +
-                    "search with filters on record fields such as kind or project. By default only the best section of each document is returned; " +
-                    "pass perDocument for more. Returns snippets; call " +
-                    "getDocument with a hit's id for the full passage. Before concluding " +
-                    "that nothing exists, retry with synonyms or fewer words.",
+            description = "Find information by a question, description or words. Narrow results with filters or " +
+                    "filterExpression. To list records by metadata alone, pass filters without query. " +
+                    "For an exact known code or name, use lookup. Read a result in full with getDocument.",
             generateOutputSchema = true,
             annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true)
     )
     public SearchResult search(
-            @McpToolParam(description = "Words to look for. May be omitted when filters are given", required = false)
+            @McpToolParam(description = "Question, description or words to find. Omit when using filters or " +
+                    "filterExpression alone", required = false)
             String query,
             @McpToolParam(description = "Exact field values every result must have, e.g. {\"kind\": \"article\"}. " +
                     "describeKnowledge shows the fields and their values", required = false)
@@ -63,7 +59,8 @@ public class SearchTools {
             Integer limit,
             @McpToolParam(description = "nextOffset of the previous page", required = false)
             Integer offset,
-            @McpToolParam(description = "lexical, vector or hybrid. Omit for the default, hybrid", required = false)
+            @McpToolParam(description = "Usually omit: the server chooses automatically. lexical matches words, " +
+                    "vector matches meaning, hybrid uses both. vector and hybrid require query", required = false)
             String mode,
             @McpToolParam(description = "Most sections of one document in the results, default 1. Raise it to " +
                     "read several sections of a document found; rows of catalogs and tables are not limited",

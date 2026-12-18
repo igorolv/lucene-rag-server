@@ -46,10 +46,11 @@ public record KnowledgeResult(
             String description,
             @Schema(description = "Number of records", nullable = true, requiredMode = Schema.RequiredMode.REQUIRED)
             int records,
-            @Schema(description = "Fields whose values the lookup tool finds records by; absent when none",
+            @Schema(description = "Key field names, not values: lookup matches a whole value of any of these " +
+                    "fields, not arbitrary metadata or passage text; absent when none",
                     nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
             List<String> keys,
-            @Schema(description = "Fields the 'filters' and 'filterExpression' of search accept", nullable = true,
+            @Schema(description = "Fields the 'filters' and 'filterExpression' of search and lookup accept", nullable = true,
                     requiredMode = Schema.RequiredMode.REQUIRED)
             List<FieldInfo> fields) {
     }

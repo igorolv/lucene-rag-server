@@ -18,7 +18,7 @@ import java.util.Set;
 /**
  * A question set: a JSONL file with one entry per line. A line has {@code question} and/or
  * {@code filters} / {@code filterExpression}, or {@code lookup} (mutually exclusive with
- * {@code question}, {@code filters} and {@code filterExpression}), together with {@code expected}
+ * {@code question}; filters may accompany lookup), together with {@code expected}
  * and optional {@code notExpected} reference lists; {@code id} names the entry in a report. Any
  * other key whose value is a string, a number or a list of them is kept as a value of the
  * entry, by which {@code rag-eval --group-by} groups the measures; other values are ignored and
@@ -31,8 +31,8 @@ public final class QuestionSet {
      *
      * @param id               the {@code id} of the line, or {@code line <n>}
      * @param question         the text searched for; {@code null} for filter-only or lookup entries
-     * @param filters          exact field filters passed to search; empty when none
-     * @param filterExpression Spring AI filter expression passed to search; {@code null} when none
+     * @param filters          exact field filters passed to search or lookup; empty when none
+     * @param filterExpression Spring AI filter expression passed to search or lookup; {@code null} when none
      * @param lookup           exact value passed to {@code lookup}; {@code null} for search entries
      * @param expected         references to the records that answer it; may be empty
      * @param notExpected      references to false-positive records that must not appear within depth
@@ -121,9 +121,9 @@ public final class QuestionSet {
             String filterExpression = readOptionalString(object, "filterExpression", where);
             String lookup = readOptionalString(object, "lookup", where);
 
-            if (lookup != null && (question != null || !filters.isEmpty() || filterExpression != null)) {
+            if (lookup != null && question != null) {
                 throw new IllegalArgumentException(
-                        where + ": lookup cannot be combined with question, filters or filterExpression");
+                        where + ": lookup cannot be combined with question");
             }
             if (lookup == null && question == null && filters.isEmpty() && filterExpression == null) {
                 throw new IllegalArgumentException(where + " has no question, filters, filterExpression or lookup");

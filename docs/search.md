@@ -5,6 +5,7 @@ the server bounds what one call returns, how `fieldValues`, `relatedRecords` and
 help look around and tune, and how `rag-eval` measures search on a question set.
 
 - [What is searched](#what-is-searched)
+- [Choosing search or lookup](#choosing-search-or-lookup)
 - [Describing the knowledge](#describing-the-knowledge)
 - [Modes](#modes)
 - [Queries](#queries)
@@ -32,6 +33,23 @@ server exposes only those built indexes across `search`, `lookup`, `getDocument`
 `describeKnowledge`, `listIndexes`, `fieldValues`, `relatedRecords`, `explainSearch`, and `rag://`
 resources; unlisted indexes in `RAG_MCP_DATA_DIR` are ignored, and any configured name not built
 there logs a `WARN` at startup. Leave it empty to serve every built index.
+
+## Choosing search or lookup
+
+- Use `search` for a question, description, words or a text fragment; it searches passage text
+  and ranks by relevance. For example, `query: "how is customer_id assigned?"`.
+- Use `lookup` when you have a whole value of a declared key field, such as a code or table
+  name: `value: "customer_id"`. `describeKnowledge` lists the **field names** under `keys`,
+  not example key values. Lookup is not limited to catalogs; documents can have keys too.
+- To select records by metadata alone, use `search` with `filters` and/or `filterExpression`
+  and no query, for example `filters: {"domain": "sales"}`. A field need not be a lookup key
+  to be filterable.
+- Filters narrow either tool; they do not change how its query or value is matched. For example,
+  lookup with `value: "customer_id"` and `filters: {"domain": "sales"}` still requires a key
+  match, then restricts it to that metadata scope. Lookup returns index order, not relevance order.
+- A lookup with no matches does not prove the value is absent from the knowledge: it might occur
+  only in passage text or in a non-key field. Retry `search` with the value as `query` (keeping
+  the filters if that scope is still intended); use filter-only search for a known non-key field.
 
 ## Describing the knowledge
 
@@ -115,8 +133,8 @@ The rules below are those of the lexical part: `lexical` mode and the BM25 list 
 
 ## Filters
 
-Two arguments of `search` select records by their fields; a call may give either, both or
-neither.
+Two arguments of `search` and `lookup` select records by their fields; a call may give either,
+both or neither.
 
 - `filters` maps a field name to a value every result must have: `{"kind": "article"}`. Several
   entries must all hold.
@@ -136,7 +154,7 @@ What applies to both:
   project, `project IS NULL` those of indexes without a project.
 - A value matches exactly, without regard to case and surrounding blanks. A field with several
   values matches when one of them equals the value.
-- With filters or an expression the query may be omitted: the call then lists the matching records
+- In `search`, with filters or an expression the query may be omitted: the call then lists the matching records
   in index order.
 - They apply to every mode: the vector list holds only records that pass them.
 
@@ -166,9 +184,11 @@ What applies to both:
 
 ## Exact lookup
 
-`lookup` finds catalog records by a value without the name of the field it is in: a code, an
+`lookup` finds records by a declared key value without the name of the field it is in: a code, an
 identifier, a class or table name, a message text. It is for the case where the caller has the
 value, as an error text from a screen or a parameter code, and not the words to describe it.
+It searches both catalog rows and documents with declared keys, not arbitrary metadata or passage
+text; see [Choosing search or lookup](#choosing-search-or-lookup).
 
 - The value is compared whole with every value of the key fields of the indexes: without
   surrounding blanks and ignoring case, as a filter compares. Words are not matched one by one,
@@ -177,6 +197,13 @@ value, as an error text from a screen or a parameter code, and not the words to 
   ([indexes.md](indexes.md#mapping)); `describeKnowledge` shows them as `keys`. An index without
   keys is skipped; when no index has keys, the lookup is an error. `rag-search --lookup` naming
   only indexes without keys is an error that lists the indexes that have keys.
+- Optional `filters` (field name to string value) and `filterExpression` use exactly the
+  [same syntax, semantics and validation as search](#filters), including multivalued fields,
+  missing fields and fields known in only some of the searched indexes. When both are given,
+  both must hold. They restrict the exact key matches directly in Lucene, before `total`,
+  per-document collapsing, pagination and the response limits; they do not change hit order.
+  `value` is still required; lookup takes neither a full-text query nor a semantic search mode.
+  Existing indexes need no rebuild.
 - Results come in index order, with the passage as the snippet, and are paged and capped like
   the results of `search`. By default at most one section per document is returned (the first
   matching section in document order); `perDocument` raises that limit, while standalone rows of
@@ -185,6 +212,18 @@ value, as an error text from a screen or a parameter code, and not the words to 
   `getDocument` reads a hit in full.
 - With a field name at hand, `search` with `filters` and no query is the same exact match on that
   field alone.
+
+For example, these are arguments to the MCP `lookup` tool (no index name):
+
+```json
+{"value": "customer_id", "filters": {"domain": "sales"}, "limit": 10}
+```
+
+```json
+{"value": "customer_id", "filterExpression": "domain in ['sales', 'common'] && kind == 'table'", "limit": 10}
+```
+
+Omitting both filters preserves the unfiltered lookup: `{"value": "customer_id", "limit": 10}`.
 
 ## Results
 
@@ -349,6 +388,10 @@ java -jar lucene-rag-server.jar rag-search docs@billing "деньги верну
 java -jar lucene-rag-server.jar rag-search catalogs@billing --lookup PAYMENT_STATUS_ENUM
 ```
 
+```powershell
+java -jar lucene-rag-server.jar rag-search catalogs@billing --lookup customer_id --filter domain=sales --filter-expression "kind == 'table'" --limit 10
+```
+
 Unlike the tools, the command names what it searches: the first argument is one or more index
 names separated by commas; the remaining words are the
 query. Each hit is printed with its breadcrumb, its id (`<index>/<record id>`), source and score,
@@ -357,7 +400,7 @@ and its snippet. `--filter name=value` may be repeated; `--filter-expression` ta
 ([Results](#results)). `--mode lexical|vector|hybrid` chooses the
 [mode](#modes); without it the default applies, and the last line names the mode used.
 `--lookup value` makes an [exact lookup](#exact-lookup) instead; it accepts `--limit` and
-`--per-document`, and takes no query, no filters, no expression and no mode. Exit codes: 0 searched (also with no matches), 1
+`--per-document`, `--filter` and `--filter-expression`, and takes no query and no mode. Exit codes: 0 searched (also with no matches), 1
 unexpected error, 2 wrong usage, an unknown index, filter field or mode, or an expression that
 does not parse, 4 an index could not be read, 5 the embedding model of an index is missing or
 is not the one it was built with.
@@ -385,16 +428,22 @@ hybrid      9/17   15/17   17/17   0.69      0.76        23
 **The question set** is a JSONL file, one entry per line:
 - `question`: the text searched. May be omitted or blank when `filters` or `filterExpression` is
   present (filter-only listing, measured in `lexical` mode).
-- `filters`: optional JSON object of `field` to string `value`, passed to `search` as `filters`.
-- `filterExpression`: optional Spring AI filter expression string, passed to `search` as
+- `filters`: optional JSON object of `field` to string `value`, passed to `search` or `lookup` as `filters`.
+- `filterExpression`: optional Spring AI filter expression string, passed to `search` or `lookup` as
   `filterExpression`.
 - `lookup`: optional exact value passed to `lookup` (mutually exclusive with `question`,
-  `filters` and `filterExpression`), measured in its own `lookup` mode.
+  but may be combined with `filters` and `filterExpression`), measured in its own `lookup` mode.
 - `expected`: a list of references to the records that answer the entry.
 - `notExpected`: optional list of references (same syntax as `expected`) to false-positive records
   that must not appear within the depth; when present, the report tracks violations in `fp@N`,
   a `Not-expected violations:` summary line, and `--details`.
 - `id`: names the entry in the details.
+
+For a filtered exact lookup, for example:
+
+```jsonl
+{"id":"sales-key","lookup":"customer_id","filters":{"domain":"sales"},"filterExpression":"kind == 'table'","expected":["table.sales.customer"],"notExpected":["table.archive.customer"]}
+```
 
 Any other key whose value is a string, a number or a list of them is a value of the
 question that `--group-by` groups by, such as `"subsystem": "billing"` or

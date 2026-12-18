@@ -107,7 +107,7 @@ public final class RagSearchCommand {
         }
         boolean byLookup = lookup != null;
         boolean filtered = !filters.isEmpty() || expression != null;
-        if (positional.isEmpty() || (byLookup && (positional.size() > 1 || filtered || mode != null))
+        if (positional.isEmpty() || (byLookup && (positional.size() > 1 || mode != null))
                 || (!byLookup && positional.size() == 1 && !filtered)) {
             usage(out);
             return 2;
@@ -119,7 +119,7 @@ public final class RagSearchCommand {
         try {
             SearchService service = new SearchService(new IndexStore(properties.resolvedDataDir()), properties,
                     models);
-            page = byLookup ? service.lookup(collections, lookup, limit, null, perDocument)
+            page = byLookup ? service.lookup(collections, lookup, filters, expression, limit, null, perDocument)
                     : service.search(collections, query, filters, expression, limit, null, mode, perDocument);
         } catch (ModelUnavailableException e) {
             out.println("RESULT: FAILED (" + e.getMessage() + ")");
@@ -162,7 +162,7 @@ public final class RagSearchCommand {
         out.println("--filter-expression takes Spring AI filter syntax: kind == 'article' && tags in ['refunds'].");
         out.println("With --filter or --filter-expression the query may be omitted to list matching records.");
         out.println("   or: java -jar lucene-rag-server.jar rag-search <index>[,<index>...] --lookup <value>"
-                + " [--limit N] [--per-document N]");
+                + " [--limit N] [--per-document N] [--filter name=value]... [--filter-expression \"<expression>\"]");
         out.println("Finds records whose key fields (map.keys) have the exact value, ignoring case.");
     }
 }

@@ -206,13 +206,12 @@ class RagEvalCommandTest {
         assertThatThrownBy(() -> QuestionSet.read(file)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("lookup cannot be combined");
 
-        Files.writeString(file, "{\"lookup\": \"2003\", \"filters\": {\"kind\": \"article\"}, \"expected\": [\"a\"]}\n");
-        assertThatThrownBy(() -> QuestionSet.read(file)).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("lookup cannot be combined");
-
-        Files.writeString(file, "{\"lookup\": \"2003\", \"filterExpression\": \"kind == 'article'\"}\n");
-        assertThatThrownBy(() -> QuestionSet.read(file)).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("lookup cannot be combined");
+        Files.writeString(file, "{\"lookup\": \"2003\", \"filters\": {\"kind\": \"article\"}, "
+                + "\"filterExpression\": \"kind == 'article'\", \"expected\": [\"a\"]}\n");
+        var filteredLookup = QuestionSet.read(file).getFirst();
+        assertThat(filteredLookup.isLookup()).isTrue();
+        assertThat(filteredLookup.filters()).containsEntry("kind", "article");
+        assertThat(filteredLookup.filterExpression()).isEqualTo("kind == 'article'");
 
         Files.writeString(file, "{\"filters\": \"kind=article\", \"expected\": [\"a\"]}\n");
         assertThatThrownBy(() -> QuestionSet.read(file)).isInstanceOf(IllegalArgumentException.class)
@@ -302,6 +301,34 @@ class RagEvalCommandTest {
                 .contains("s-1: not measured")
                 .contains("l-1: lookup 3")
                 .contains("l-2: lookup 1");
+    }
+
+    @Test
+    void evalSupportsFilteredLookup(@TempDir Path dir) throws IOException {
+        Path config = ru.it_spectrum.ai.rag.mcp.search.LookupTestData.writeIndexesFile(dir);
+        var props = new RagMcpProperties(dir.toString(), config.toString());
+        for (var def : StepRegistry.builtIn().checked(IndexesLoader.load(config, n -> null))) {
+            IndexBuilder.build(def, StepRegistry.builtIn(), dir, "test");
+        }
+        Path set = dir.resolve("filtered-lookup.jsonl");
+        Files.writeString(set, """
+                {"id":"map", "lookup":"2003", "filters":{"id":"2003"}, "expected":["id:2003"]}
+                {"id":"expression", "lookup":"2003", "filterExpression":"id == '2003'", "expected":["id:2003"]}
+                {"id":"both", "lookup":"2003", "filters":{"id":"2003"}, "filterExpression":"id != 'other'", "expected":["id:2003"]}
+                {"id":"excluded", "lookup":"2003", "filters":{"id":"other"}, "notExpected":["id:2003"]}
+                """);
+        var out = new ByteArrayOutputStream();
+        int code = RagEvalCommand.run(new String[]{"catalogs@billing,notes@billing", set.toString(), "--details"},
+                props, models, new PrintStream(out, true, StandardCharsets.UTF_8));
+        assertThat(code).as(out.toString(StandardCharsets.UTF_8)).isZero();
+        assertThat(out.toString(StandardCharsets.UTF_8)).contains("map: lookup 1", "expression: lookup 1",
+                "both: lookup 1", "excluded: lookup ok", "Not-expected violations: 0");
+
+        Files.writeString(set, "{\"id\":\"bad\",\"lookup\":\"2003\",\"filters\":{\"unknown\":\"x\"},\"expected\":[\"id:2003\"]}\n");
+        out.reset();
+        assertThat(RagEvalCommand.run(new String[]{"catalogs@billing", set.toString()}, props, models,
+                new PrintStream(out, true, StandardCharsets.UTF_8))).isEqualTo(2);
+        assertThat(out.toString(StandardCharsets.UTF_8)).contains("bad:", "Unknown filter field");
     }
 
     @Test

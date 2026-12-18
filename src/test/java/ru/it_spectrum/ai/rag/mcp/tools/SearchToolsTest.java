@@ -3,6 +3,8 @@ package ru.it_spectrum.ai.rag.mcp.tools;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.ai.mcp.annotation.provider.tool.SyncMcpToolProvider;
+import tools.jackson.databind.json.JsonMapper;
 import ru.it_spectrum.ai.rag.mcp.TestKnowledge;
 import ru.it_spectrum.ai.rag.mcp.api.RelatedResult;
 import ru.it_spectrum.ai.rag.mcp.api.SearchHitInfo;
@@ -62,6 +64,31 @@ class SearchToolsTest {
     }
 
     @Test
+    void publishedMcpDescriptionsExplainToolChoiceAndDeclaredKeys() {
+        var specs = new SyncMcpToolProvider(List.of(searchTools, lookupTools,
+                new KnowledgeTools(new IndexStore(dataDir)))).getToolSpecifications();
+        var search = specs.stream().filter(s -> s.tool().name().equals("search")).findFirst().orElseThrow().tool();
+        var lookup = specs.stream().filter(s -> s.tool().name().equals("lookup")).findFirst().orElseThrow().tool();
+        var knowledge = specs.stream().filter(s -> s.tool().name().equals("describeKnowledge"))
+                .findFirst().orElseThrow().tool();
+        assertThat(search.description()).contains("question, description or words", "metadata alone",
+                "use lookup", "getDocument");
+        assertThat(lookup.description()).contains("exact code", "key fields", "describeKnowledge as keys",
+                "try search", "without being a key");
+        assertThat(knowledge.description()).contains("which fields can be used in filters",
+                "which key fields lookup searches", "No need to call before every search");
+        for (var tool : List.of(search, lookup, knowledge)) {
+            assertThat(tool.description()).doesNotContain("lexical", "vector", "hybrid", "index order",
+                    "perDocument", "Spring AI");
+        }
+        var mapper = JsonMapper.builder().build();
+        assertThat(mapper.writeValueAsString(search.inputSchema())).contains("Omit", "Usually omit: the server chooses automatically");
+        assertThat(mapper.writeValueAsString(lookup.inputSchema())).contains("Whole value of a declared key field");
+        assertThat(mapper.writeValueAsString(knowledge.outputSchema()))
+                .contains("Key field names, not values", "not arbitrary metadata or passage text");
+    }
+
+    @Test
     void searchReturnsScalarAndListFieldsOnHits() {
         SearchResult result = searchTools.search("Недостаточно средств", Map.of("kind", "article"),
                 null, 10, null, null, null);
@@ -79,7 +106,7 @@ class SearchToolsTest {
 
     @Test
     void lookupReturnsDocumentFieldsOnHits() {
-        SearchResult result = lookupTools.lookup("REFUND", 10, null, null);
+        SearchResult result = lookupTools.lookup("REFUND", null, null, 10, null, null);
 
         assertThat(result.hits()).hasSize(1);
         SearchHitInfo hit = result.hits().getFirst();
