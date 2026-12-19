@@ -14,8 +14,10 @@ import java.util.Map;
  * @param values   document values for templates ({@code frontmatter.<key>})
  * @param preamble text before the first heading; may be empty
  * @param sections top-level sections in document order
+ * @param documentBody complete Markdown text after front matter, before splitting
  */
 public record SectionTree(String path, String title, Map<String, List<String>> fields,
-                          Map<String, List<String>> values, String preamble, List<Section> sections)
+                          Map<String, List<String>> values, String preamble, List<Section> sections,
+                          String documentBody)
         implements ParsedDocument {
 }

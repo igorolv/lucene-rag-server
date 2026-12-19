@@ -25,8 +25,8 @@ public final class MarkdownFormat implements Format {
 
     private static final MapDefaults DEFAULTS = new MapDefaults("{frontmatter.id|document.path}", "{heading}",
             "{document.key}#{slug}", "{body}");
-    private static final ValueNames VALUES = new ValueNames("a Markdown source", true, Set.of(),
-            Set.of(FRONT_MATTER), Set.of(), Set.of());
+    private static final ValueNames VALUES = new ValueNames("a Markdown source", true,
+            Set.of("document.body"), Set.of(FRONT_MATTER), Set.of(), Set.of());
 
     @Override
     public String name() {

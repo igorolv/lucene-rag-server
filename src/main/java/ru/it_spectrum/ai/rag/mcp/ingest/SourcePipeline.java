@@ -160,6 +160,9 @@ public final class SourcePipeline {
                         Parsed parsed = lookup.pipeline().parsed(item);
                         for (Unit unit : parsed.units()) {
                             Map<String, List<String>> values = new HashMap<>(parsed.document().values());
+                            if (parsed.document().documentBody() != null) {
+                                values.put("document.body", List.of(parsed.document().documentBody()));
+                            }
                             values.putAll(unit.values());
                             table.put(mapper.key(spec.key(), values), values);
                         }

@@ -83,7 +83,7 @@ public final class MarkdownReader {
         Map<String, List<String>> values = new LinkedHashMap<>();
         fields.forEach((name, found) -> values.put(MarkdownFormat.FRONT_MATTER + name, found));
         return new SectionTree(path, title, Map.copyOf(fields), Map.copyOf(values), root.text.toString().strip(),
-                sections);
+                sections, text.strip());
     }
 
     private static String frontMatter(String text, Map<String, List<String>> fields) {

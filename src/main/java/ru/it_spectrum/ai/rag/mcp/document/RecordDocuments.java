@@ -8,6 +8,8 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * The one mapping between the server's record and Spring AI's {@link Document}
@@ -34,6 +36,7 @@ public final class RecordDocuments {
     public static final String BREADCRUMB = RESERVED_PREFIX + "breadcrumb";
     public static final String SOURCE = RESERVED_PREFIX + "source";
     public static final String ORDINAL = RESERVED_PREFIX + "ordinal";
+    public static final String STORED_ONLY_FIELDS = RESERVED_PREFIX + "storedOnlyFields";
 
     private RecordDocuments() {
     }
@@ -59,6 +62,9 @@ public final class RecordDocuments {
         putIfPresent(metadata, BREADCRUMB, record.breadcrumb());
         putIfPresent(metadata, SOURCE, record.source());
         metadata.put(ORDINAL, record.ordinal());
+        if (!record.storedOnlyFields().isEmpty()) {
+            metadata.put(STORED_ONLY_FIELDS, List.copyOf(record.storedOnlyFields()));
+        }
         return Document.builder().id(record.id()).text(record.text()).metadata(metadata).build();
     }
 
@@ -85,9 +91,12 @@ public final class RecordDocuments {
             }
         }
         Object ordinal = metadata.get(ORDINAL);
+        Set<String> storedOnly = metadata.get(STORED_ONLY_FIELDS) instanceof Collection<?> values
+                ? values.stream().filter(String.class::isInstance).map(String.class::cast).collect(Collectors.toUnmodifiableSet())
+                : Set.of();
         return new ChunkRecord(document.getId(), string(metadata.get(DOCUMENT)), string(metadata.get(TITLE)),
                 string(metadata.get(BREADCRUMB)), document.getText(), string(metadata.get(SOURCE)),
-                ordinal instanceof Number number ? number.intValue() : 0, fields);
+                ordinal instanceof Number number ? number.intValue() : 0, fields, storedOnly);
     }
 
     private static void putIfPresent(Map<String, Object> metadata, String name, String value) {

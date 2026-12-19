@@ -101,6 +101,12 @@ class JoinTest {
                      "on": "`{path[0]}`"}}""";
 
     @Test
+    void aLookupRowFormatCannotExposeDocumentBody() throws IOException {
+        assertThat(errorOf(specs("{\"menu\": {\"path\": \"menu.tsv\", \"key\": \"{column.capability}\", "
+                + "\"on\": \"{path[0]}\"}}", "{\"fields\": {\"whole\": \"{menu.document.body}\"}}")))
+                .contains("menu.document.body", "not a value of the lookup");
+    }
+    @Test
     void theRowOfATableInAnotherFileGivesTheBreadcrumbAndFields() throws IOException {
         List<ChunkRecord> records = records(specs(CATALOG, """
                 {"document": "{path[0]}", "title": "{heading.name}",

@@ -15,6 +15,14 @@ public sealed interface ParsedDocument permits SectionTree, Rows {
     /** Document fields a record may inherit as filter fields, name to values. */
     Map<String, List<String>> fields();
 
+    /**
+     * Complete source body when the format has one logical document, or {@code null} when it
+     * consists of independent records that must not be concatenated.
+     */
+    default String documentBody() {
+        return null;
+    }
+
     /** Document values for templates, by the names the format declares in {@link Format#valueNames()}. */
     Map<String, List<String>> values();
 }

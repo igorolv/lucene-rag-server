@@ -36,6 +36,13 @@ class MarkdownReaderTest {
     }
 
     @Test
+    void documentBodyKeepsAllMarkdownAfterFrontMatter() {
+        String body = "# Title\n\n## Included\ntext\n\n## Excluded\n| code | name |\n|---|---|\n| P001 | Pencil |\n";
+        SectionTree document = MarkdownReader.read("a.md", "---\nid: a\n---\n" + body);
+
+        assertThat(document.documentBody()).isEqualTo(body.strip());
+    }
+    @Test
     void headingsBuildATreeByLevel() {
         SectionTree document = MarkdownReader.read("doc.md", """
                 Before any heading.

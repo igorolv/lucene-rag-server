@@ -309,12 +309,15 @@ public final class IndexBuilder {
             Map<String, List<String>> fields = new LinkedHashMap<>(record.fields());
             fields.put(IndexFields.PROJECT, List.of(project));
             return new ChunkRecord(record.id(), record.document(), record.title(), record.breadcrumb(),
-                    record.text(), record.source(), record.ordinal(), fields);
+                    record.text(), record.source(), record.ordinal(), fields, record.storedOnlyFields());
         }
 
         /** Adds the values of a record, each different value of a field once. */
         private void count(ChunkRecord record) {
             for (var field : record.fields().entrySet()) {
+                if (record.storedOnlyFields().contains(field.getKey())) {
+                    continue;
+                }
                 Map<String, Manifest.Value> known = values.computeIfAbsent(field.getKey(), name -> new HashMap<>());
                 Set<String> seen = new HashSet<>();
                 for (String value : field.getValue()) {
@@ -456,14 +459,19 @@ public final class IndexBuilder {
         doc.add(new StoredField(IndexFields.STORED_ORDINAL, record.ordinal()));
         for (var field : record.fields().entrySet()) {
             for (String value : field.getValue()) {
-                doc.add(new StringField(IndexFields.FILTER_PREFIX + field.getKey(), filterTerm(value),
-                        Field.Store.NO));
-                doc.add(new SortedSetDocValuesField(IndexFields.FILTER_PREFIX + field.getKey(),
-                        new BytesRef(filterTerm(value))));
+                if (!record.storedOnlyFields().contains(field.getKey())) {
+                    doc.add(new StringField(IndexFields.FILTER_PREFIX + field.getKey(), filterTerm(value),
+                            Field.Store.NO));
+                    doc.add(new SortedSetDocValuesField(IndexFields.FILTER_PREFIX + field.getKey(),
+                            new BytesRef(filterTerm(value))));
+                }
                 doc.add(new StoredField(IndexFields.VALUE_PREFIX + field.getKey(), value));
             }
         }
         for (String key : keys) {
+            if (record.storedOnlyFields().contains(key)) {
+                continue;
+            }
             for (String value : record.fields().getOrDefault(key, List.of())) {
                 doc.add(new StringField(IndexFields.LOOKUP, filterTerm(value), Field.Store.NO));
             }

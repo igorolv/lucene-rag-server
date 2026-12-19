@@ -679,6 +679,7 @@ values above its own row:
 | `{path.name}`, `{path.dir}` | The file name without extension; the directory part | everything |
 | `{path.<group>}` | A named group of `pathPattern` | everything |
 | `{document.path}`, `{document.title}` | The file path; the document title | everything |
+| `{document.body}` | The complete Markdown text after YAML front matter, before splitting; headings, tables, lists and sections excluded by `headingPattern` remain | `document` and below |
 | `{document.key}` | The result of `document` | `title` and below |
 | `{heading}`, `{heading.<group>}` | The unit's heading; a named group of `split.headingPattern` | `document`, `title` and below |
 | `{parents}` | The headings above the unit, joined with ` › ` | `document`, `title` and below |
@@ -691,6 +692,41 @@ A TSV, YAML, JSONL, SQL or PDF source has the same values except `{frontmatter.�
 `{parents}`. Its document values (`{yaml.<key>}`, `{header.<key>}`, `{comment}`, `{sql}`) are
 available everywhere; its unit values (`{column.…}`, `{record.…}`, `{item…}`, `{row}`, and
 `{body}` of YAML and SQL) in `document` and from `title` on.
+
+`{document.body}` is the complete Markdown source text after front matter, not the current unit's
+`{body}`. It is unchanged by `split.level`, `headingPattern`, `tableRows` and `split.maxChars`.
+For a joined Markdown source, prefix it with the lookup alias, as in `{category.document.body}`.
+Row formats whose file contains independent records, such as TSV and JSONL, do not provide
+`document.body`; the server does not concatenate those records into an artificial document.
+
+For example, a TSV record can join a Markdown table row by code and store the complete category
+text in a field:
+
+```json
+{
+  "path": "C:/projects/billing/catalog/products.tsv", "format": "tsv",
+  "join": {
+    "category": {
+      "path": "C:/projects/billing/catalog/categories", "format": "markdown",
+      "split": { "level": "h2", "headingPattern": "^Products$", "tableRows": true },
+      "key": "{column.code}", "on": "{column.code}"
+    }
+  },
+  "map": {
+    "keys": ["code"],
+    "fields": {
+      "categoryId": "{category.frontmatter.id}",
+      "productName": "{category.column.name}",
+      "categoryDescription": "{category.document.body}"
+    }
+  }
+}
+```
+
+A mapped `document.body` field is stored in full in search and lookup results, but is not indexed for
+filters, `fieldValues` or exact lookup keys. It is therefore suitable for carrying a complete
+source document as metadata; use an ordinary mapped field when the value must be filterable or a
+lookup key. Other mapped fields retain their normal indexed behavior.
 
 **One document per unit.** `document` is rendered for each unit. A template of file values, as
 the default, gives every unit of a file the same key, so the file is one document whose sections

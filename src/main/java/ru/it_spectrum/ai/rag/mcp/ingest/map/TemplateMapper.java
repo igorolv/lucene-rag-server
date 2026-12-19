@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -75,6 +76,9 @@ public final class TemplateMapper implements Mapper {
         }
         put(base, "document.path", document.path());
         put(base, "document.title", document.title());
+        if (document.documentBody() != null) {
+            put(base, "document.body", document.documentBody());
+        }
         String documentTemplate = or(map.document(), defaults.document());
 
         String textTemplate = or(map.text(), defaults.text());
@@ -82,6 +86,15 @@ public final class TemplateMapper implements Mapper {
             throw new IllegalArgumentException("map.text is required: the format has no default text");
         }
         Pattern bodyPattern = map.compiledBodyPattern();
+        Set<String> storedOnlyFields = storedOnlyFields(map);
+        if (map.keys() != null) {
+            for (String key : map.keys()) {
+                if (storedOnlyFields.contains(key)) {
+                    throw new IllegalArgumentException("map.keys: field \"" + key
+                            + "\" uses document.body and is stored-only, so it cannot be a lookup key");
+                }
+            }
+        }
         List<ChunkRecord> records = new ArrayList<>();
         Map<String, Integer> usedIds = new HashMap<>();
         Map<String, Integer> ordinals = new HashMap<>();
@@ -136,7 +149,7 @@ public final class TemplateMapper implements Mapper {
             for (int i = 0; i < parts.size(); i++) {
                 int ordinal = ordinals.merge(key, 1, Integer::sum) - 1;
                 records.add(new ChunkRecord(i == 0 ? uniqueId : uniqueId + "~" + (i + 1), key, title, breadcrumb,
-                        parts.get(i), document.path(), ordinal, fields));
+                        parts.get(i), document.path(), ordinal, fields, storedOnlyFields));
             }
         }
         return records;
@@ -191,6 +204,22 @@ public final class TemplateMapper implements Mapper {
             }
         }
         return Map.copyOf(fields);
+    }
+
+    private static Set<String> storedOnlyFields(MapSettings map) {
+        if (map.fields() == null) {
+            return Set.of();
+        }
+        Set<String> fields = new java.util.HashSet<>();
+        for (var field : map.fields().entrySet()) {
+            for (String name : Template.names(field.getValue())) {
+                if (name.equals("document.body") || name.endsWith(".document.body")) {
+                    fields.add(field.getKey());
+                    break;
+                }
+            }
+        }
+        return Set.copyOf(fields);
     }
 
     private static void put(Map<String, List<String>> values, String name, String value) {

@@ -47,6 +47,37 @@ class TemplateMapperTest {
     }
 
     @Test
+    void bodyAndDocumentBodyAreIndependentOfTheSplit() {
+        String documentBody = "# Title\n\n## Included\nfirst\n\n## Excluded\nsecond\n";
+        MapSettings map = map(null, null, null, null, "{body}|{document.body}",
+                Map.of("current", "{body}", "whole", "{document.body}"), List.of());
+
+        List<ChunkRecord> records = records("a.md", documentBody,
+                new SplitSettings(2, "^Included$", 200, 0), map);
+
+        assertThat(records).hasSize(1);
+        assertThat(records.getFirst().fields().get("current")).containsExactly("first");
+        assertThat(records.getFirst().fields().get("whole")).containsExactly(documentBody.strip());
+        assertThat(records.getFirst().storedOnlyFields()).containsExactly("whole");
+    }
+
+    @Test
+    void documentBodyIsTheSameForEveryTableRowAndBodyStaysTheRow() {
+        String documentBody = "# Catalog\n\n## Products\n\n| code | name |\n|---|---|\n| P001 | Pencil |\n| P002 | Pen |\n";
+        MapSettings map = map(null, null, null, null, "{body}",
+                Map.of("row", "{body}", "whole", "{document.body}"), List.of());
+
+        List<ChunkRecord> records = records("catalog.md", documentBody,
+                new SplitSettings(2, "^Products$", 2500, 0, null, true), map);
+
+        assertThat(records).hasSize(2);
+        assertThat(records).extracting(r -> r.fields().get("whole"))
+                .containsOnly(List.of(documentBody.strip()));
+        assertThat(records).extracting(r -> r.fields().get("row"))
+                .containsExactly(List.of("| code | name |\n|---|---|\n| P001 | Pencil |"),
+                        List.of("| code | name |\n|---|---|\n| P002 | Pen |"));
+    }
+    @Test
     void aSpecFileIsLaidOutByPathHeadingGroupsAndConstants() {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("kind", "spec");
