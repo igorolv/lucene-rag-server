@@ -98,6 +98,22 @@ final class TemplateCheck {
                 check.template("map.fields." + field.getKey(), field.getValue(), 3);
             }
         }
+        if (map.splitFields() != null) {
+            List<String> inherited = map.inheritFields() == null
+                    ? List.of(MapSettings.ALL_FIELDS) : map.inheritFields();
+            Set<String> storedOnly = TemplateMapper.storedOnlyFields(map);
+            for (String name : map.splitFields().keySet()) {
+                if (storedOnly.contains(name)) {
+                    throw new IllegalArgumentException("map.splitFields." + name
+                            + ": field uses document.body and is stored-only; splitting is not allowed");
+                }
+                if ((map.fields() == null || !map.fields().containsKey(name))
+                        && !inherited.contains(MapSettings.ALL_FIELDS) && !inherited.contains(name)) {
+                    throw new IllegalArgumentException("map.splitFields." + name
+                            + ": field is neither mapped nor inherited");
+                }
+            }
+        }
         if (map.keys() != null) {
             for (String name : map.keys()) {
                 if (!FIELD_NAME.matcher(name).matches()) {

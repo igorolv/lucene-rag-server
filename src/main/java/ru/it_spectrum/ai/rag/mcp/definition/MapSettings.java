@@ -21,16 +21,30 @@ import java.util.regex.PatternSyntaxException;
  * @param inheritFields document fields copied to the record as they are; {@code *} for all
  * @param keys          fields whose values the {@code lookup} tool finds the record by; {@code null}
  *                      for none
+ * @param splitFields   metadata field names to literal, non-empty separators; {@code null} for none
  * @param bodyPattern   regular expression searched in the text of a unit; its named groups are
  *                      available as {@code body.<group>}
  */
 public record MapSettings(String pathPattern, String document, String id, String title,
                           List<String> breadcrumb, String text, Map<String, String> fields,
-                          List<String> inheritFields, List<String> keys, String bodyPattern) {
+                          List<String> inheritFields, List<String> keys, String bodyPattern,
+                          Map<String, String> splitFields) {
 
     public static final String ALL_FIELDS = "*";
 
     public MapSettings {
+        if (splitFields != null) {
+            for (var field : splitFields.entrySet()) {
+                if (field.getKey() == null || !field.getKey().matches("[A-Za-z0-9_.-]+")) {
+                    throw new IllegalArgumentException("map.splitFields: invalid field name \"" + field.getKey() + "\"");
+                }
+                if (field.getValue() == null || field.getValue().isEmpty()) {
+                    throw new IllegalArgumentException("map.splitFields." + field.getKey()
+                            + ": separator must be a non-empty string");
+                }
+            }
+            splitFields = Map.copyOf(splitFields);
+        }
         if (bodyPattern != null) {
             compile("map.bodyPattern", bodyPattern);
         }
@@ -65,6 +79,13 @@ public record MapSettings(String pathPattern, String document, String id, String
 
     public static final MapSettings DEFAULT = new MapSettings(null, null, null, null, null, null, null, null, null,
             null);
+
+    /** Settings without metadata splitting. */
+    public MapSettings(String pathPattern, String document, String id, String title, List<String> breadcrumb,
+                       String text, Map<String, String> fields, List<String> inheritFields, List<String> keys,
+                       String bodyPattern) {
+        this(pathPattern, document, id, title, breadcrumb, text, fields, inheritFields, keys, bodyPattern, null);
+    }
 
     /** Settings without {@code bodyPattern}. */
     public MapSettings(String pathPattern, String document, String id, String title, List<String> breadcrumb,

@@ -46,7 +46,7 @@ public record Manifest(int schema, String name, String description, String proje
     }
 
     /** Raised whenever fields or their analysis change in a way an old index cannot serve. */
-    public static final int SCHEMA = 11;
+    public static final int SCHEMA = 12;
 
     /**
      * How many values of a field are few enough to be listed in {@link FieldValues#values()}. A

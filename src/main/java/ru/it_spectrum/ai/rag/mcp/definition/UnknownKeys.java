@@ -31,7 +31,7 @@ final class UnknownKeys {
     static final Set<String> SPLIT = Set.of("level", "headingPattern", "maxChars", "minChars", "list", "tableRows",
             "outline", "selector");
     static final Set<String> MAP = Set.of("pathPattern", "bodyPattern", "document", "title", "breadcrumb", "text",
-            "id", "fields", "keys", "inheritFields");
+            "id", "fields", "keys", "inheritFields", "splitFields");
     static final Set<String> LOOKUP = Set.of("path", "command", "include", "exclude", "timeoutSeconds", "convert",
             "format", "split", "key", "on");
 

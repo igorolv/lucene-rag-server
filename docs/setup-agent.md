@@ -126,6 +126,10 @@ Rules that save a rebuild:
 - **Prefer the defaults.** Write a `map` key only when its default gives a wrong result you have
   seen in a preview. A Markdown `map` with `fields` keeps the front matter fields, since
   `inheritFields` defaults to all.
+- **Delimited metadata.** When a field holds several values in a single string, configure
+  `map.splitFields` with the field's literal separator ([Mapping](indexes.md#mapping)), then
+  preview the resulting arrays and check a filter and a lookup by one element. This also works
+  for inherited front matter and joined values; do not split full-text or stored-only fields.
 - **Stable ids.** Base `map.id` and `map.document` on an identifier from the content, with an
   alternative for a unit that lacks it: `'spec:{body.id|slug}'`.
 - **Section size.** For an index with vectors, keep `split.maxChars` at about 1,500–2,000

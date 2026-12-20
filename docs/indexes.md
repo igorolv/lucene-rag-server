@@ -666,8 +666,47 @@ symptoms, of error codes or of settings kept as a table in a document.
 | `text` | `{body}` | The passage. A unit whose text comes out empty yields no record |
 | `id` | `{document.key}#{slug}` | Record id. Ids are still made unique: a repeated id gets `-2`, `-3`, and the parts of a split text get `~2`, `~3` |
 | `fields` | none | Object of field name to template. A template without placeholders is a constant. A field whose template gives nothing is absent. Names starting with `rag.` and the name `project`, which the index's [`project`](#the-indexes-file) sets, are reserved: a record with such a field, written or inherited, fails the build |
+| `splitFields` | none | Object of metadata field name to a non-empty literal separator. After inherited and mapped field values (including `join` values) are resolved, each named field is split, trimmed, flattened, de-duplicated in first-seen order, and empty elements are removed. Separators are not regular expressions and may contain multiple characters. If no values remain, the field is absent. This affects metadata only; `document`, `id`, `title` and `text` are unchanged. Stored-only `document.body` fields cannot be split |
 | `keys` | none | Field names, from `fields` or inherited, whose values the `lookup` tool finds the record by ([search.md](search.md#exact-lookup)). A listed field a record does not have is skipped |
 | `inheritFields` | `["*"]` | Front matter fields copied to the record as they are: a list of names, `["*"]` for all, `[]` for none. A field of the same name in `fields` replaces the inherited one |
+
+For example, this maps `regions: "EU, US, APAC"` to three metadata values:
+
+```yaml
+map:
+  fields:
+    regions: '{column.regions}'
+    tags: '{column.tags}'
+  splitFields:
+    regions: ','
+    tags: ';'
+```
+
+Processing order: copy inherited metadata, resolve `fields` templates (including joined values),
+then apply `splitFields` before creating the record. Mapped values replace inherited values of the
+same name. Splitting works for every source format, including Markdown `tableRows` and front matter.
+It never changes source values, other templates, document text, ids, titles or breadcrumbs.
+
+For a comma separator, `" A,, B,A "` becomes `["A", "B"]`, `"A,a"` keeps both values, and
+`["A,B", "B,C"]` becomes `["A", "B", "C"]`. Duplicate comparison is case-sensitive and preserves
+the first occurrence. A value without the separator is kept after trimming. Empty elements are
+skipped; a missing field or a field with no non-empty elements is absent. Unconfigured fields are
+unchanged. Existing case normalization for filtering and lookup is unchanged.
+
+The result is ordinary multi-valued metadata: each value can be filtered independently, returned
+in `fields` by search and lookup, and found through lookup when its field is in `map.keys`. The
+original delimited string is not indexed as another field value. Splitting adds no records.
+For a join, use (for example) `regions: '{supplier.column.regions}'` in `fields` with the same
+`splitFields` entry; for inherited front matter, the `fields` entry is unnecessary.
+
+`splitFields` must be an object of valid metadata field names to non-empty strings. Separators
+are literal (including `.*`, `|` and multi-character strings); a whitespace separator is allowed.
+With an explicit `inheritFields` list, a name must be mapped or listed there. With default or `*`
+inheritance, field names can depend on the input and are not required on every record. A field
+whose template uses `document.body`, directly or through a join, is stored-only and cannot be split.
+
+Changing `splitFields` requires rebuilding the index. It is saved in the source's mapping in the
+manifest. Manifest schema 12 includes this setting; indexes of older schemas must be rebuilt.
 
 Values of a Markdown source, in the order they become available — a template may use only the
 values above its own row:

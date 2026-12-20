@@ -682,11 +682,26 @@ public final class IndexesLoader {
                 fields.put(field.getKey(), template);
             }
         }
+        Map<String, String> splitFields = null;
+        JsonNode splitNode = node.get("splitFields");
+        if (splitNode != null && !splitNode.isNull()) {
+            if (!splitNode.isObject()) {
+                throw new IllegalArgumentException("map.splitFields must be an object of field name to separator");
+            }
+            splitFields = new LinkedHashMap<>();
+            for (var field : splitNode.properties()) {
+                if (!field.getValue().isString()) {
+                    throw new IllegalArgumentException("map.splitFields." + field.getKey()
+                            + ": separator must be a non-empty string");
+                }
+                splitFields.put(field.getKey(), field.getValue().asString());
+            }
+        }
         return new MapSettings(text(node.get("pathPattern")), text(node.get("document")), text(node.get("id")), text(node.get("title")),
                 strings(node.get("breadcrumb"), "map.breadcrumb"), text(node.get("text")),
                 fields == null ? null : Collections.unmodifiableMap(fields),
                 strings(node.get("inheritFields"), "map.inheritFields"), strings(node.get("keys"), "map.keys"),
-                text(node.get("bodyPattern")));
+                text(node.get("bodyPattern")), splitFields);
     }
 
     private static boolean bool(JsonNode node, String field) {

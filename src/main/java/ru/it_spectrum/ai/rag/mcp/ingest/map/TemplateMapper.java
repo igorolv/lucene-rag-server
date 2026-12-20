@@ -87,6 +87,14 @@ public final class TemplateMapper implements Mapper {
         }
         Pattern bodyPattern = map.compiledBodyPattern();
         Set<String> storedOnlyFields = storedOnlyFields(map);
+        if (map.splitFields() != null) {
+            for (String name : map.splitFields().keySet()) {
+                if (storedOnlyFields.contains(name)) {
+                    throw new IllegalArgumentException("map.splitFields." + name
+                            + ": field uses document.body and is stored-only; splitting is not allowed");
+                }
+            }
+        }
         if (map.keys() != null) {
             for (String key : map.keys()) {
                 if (storedOnlyFields.contains(key)) {
@@ -203,10 +211,33 @@ public final class TemplateMapper implements Mapper {
                 }
             }
         }
+        if (map.splitFields() != null) {
+            for (var field : map.splitFields().entrySet()) {
+                List<String> original = fields.get(field.getKey());
+                if (original == null) {
+                    continue;
+                }
+                Set<String> result = new java.util.LinkedHashSet<>();
+                Pattern separator = Pattern.compile(Pattern.quote(field.getValue()));
+                for (String value : original) {
+                    for (String part : separator.split(value, -1)) {
+                        String stripped = part.strip();
+                        if (!stripped.isEmpty()) {
+                            result.add(stripped);
+                        }
+                    }
+                }
+                if (result.isEmpty()) {
+                    fields.remove(field.getKey());
+                } else {
+                    fields.put(field.getKey(), List.copyOf(result));
+                }
+            }
+        }
         return Map.copyOf(fields);
     }
 
-    private static Set<String> storedOnlyFields(MapSettings map) {
+    static Set<String> storedOnlyFields(MapSettings map) {
         if (map.fields() == null) {
             return Set.of();
         }
