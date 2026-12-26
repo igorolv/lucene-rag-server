@@ -11,12 +11,20 @@ import java.nio.file.Path;
  *
  * @param nativeCache  where DJL unpacks its native tokenizer library
  * @param observations where the calls of a model are reported (D46)
+ * @param device       execution device: {@code cpu} (default), {@code auto}, {@code cuda} or {@code cuda:<id>}
+ * @param batchSize    optional batch size override; {@code null} picks the device default
  */
-public record OnnxModelType(Path nativeCache, ObservationRegistry observations) implements ModelType {
+public record OnnxModelType(Path nativeCache, ObservationRegistry observations, String device,
+                            Integer batchSize) implements ModelType {
 
-    /** A type whose models report nothing. */
+    /** A type whose models report nothing and run on CPU. */
     public OnnxModelType(Path nativeCache) {
-        this(nativeCache, ObservationRegistry.NOOP);
+        this(nativeCache, ObservationRegistry.NOOP, OnnxEmbeddingModel.Device.CPU_SPEC, null);
+    }
+
+    /** A type whose models run on CPU. */
+    public OnnxModelType(Path nativeCache, ObservationRegistry observations) {
+        this(nativeCache, observations, OnnxEmbeddingModel.Device.CPU_SPEC, null);
     }
 
     @Override
@@ -27,7 +35,7 @@ public record OnnxModelType(Path nativeCache, ObservationRegistry observations) 
     @Override
     public EmbeddingModels.Loaded load(String name, Path dir, ModelParameters parameters) throws IOException {
         OnnxEmbeddingModel model = OnnxEmbeddingModel.open(dir, parameters.maxTokens(), parameters.pooling(),
-                nativeCache, name, observations);
+                nativeCache, name, observations, device, batchSize);
         return new EmbeddingModels.Loaded(model, model.info());
     }
 }

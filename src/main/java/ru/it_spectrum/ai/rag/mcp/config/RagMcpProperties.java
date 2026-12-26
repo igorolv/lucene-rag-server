@@ -28,9 +28,11 @@ import java.util.Set;
  * @param response        bounds on the size of one response
  * @param indexes         optional comma-separated whitelist of index names to serve; empty serves
  *                        every built index in {@code dataDir}
+ * @param onnx            optional execution settings for in-process ONNX embedding models
  */
 @ConfigurationProperties(prefix = "rag-mcp")
-public record RagMcpProperties(String dataDir, String indexesFile, Search search, Response response, String indexes) {
+public record RagMcpProperties(String dataDir, String indexesFile, Search search, Response response, String indexes,
+                               Onnx onnx) {
 
     /** Number of results: used when a call names none, and the most a call may ask for. */
     public record Search(Integer defaultLimit, Integer maxLimit) { }
@@ -38,19 +40,39 @@ public record RagMcpProperties(String dataDir, String indexesFile, Search search
     /** Total characters of passage text in one response. */
     public record Response(Integer maxChars) { }
 
+    /** Execution settings for in-process ONNX embedding models. */
+    public record Onnx(String device, Integer batchSize) { }
+
     public static final int DEFAULT_SEARCH_LIMIT = 10;
     public static final int DEFAULT_SEARCH_MAX_LIMIT = 50;
     public static final int DEFAULT_RESPONSE_MAX_CHARS = 20_000;
+    public static final String DEFAULT_ONNX_DEVICE = "cpu";
 
     @ConstructorBinding
     public RagMcpProperties { }
 
     public RagMcpProperties(String dataDir, String indexesFile) {
-        this(dataDir, indexesFile, null, null, null);
+        this(dataDir, indexesFile, null, null, null, null);
     }
 
     public RagMcpProperties(String dataDir, String indexesFile, Search search, Response response) {
-        this(dataDir, indexesFile, search, response, null);
+        this(dataDir, indexesFile, search, response, null, null);
+    }
+
+    public RagMcpProperties(String dataDir, String indexesFile, Search search, Response response, String indexes) {
+        this(dataDir, indexesFile, search, response, indexes, null);
+    }
+
+    /** Execution device for in-process ONNX models: {@code cpu}, {@code auto}, {@code cuda} or {@code cuda:<id>}. */
+    public String onnxDevice() {
+        String value = onnx == null ? null : onnx.device();
+        return value == null || value.isBlank() ? DEFAULT_ONNX_DEVICE : value.strip();
+    }
+
+    /** Optional batch size override for in-process ONNX models, or {@code null} for the device default. */
+    public Integer onnxBatchSize() {
+        Integer value = onnx == null ? null : onnx.batchSize();
+        return value == null ? null : Math.max(1, value);
     }
 
     /**

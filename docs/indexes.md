@@ -921,6 +921,21 @@ The model name is also a directory name: letters, digits, `.`, `_` and `-`, up t
 not starting with a dot. A model that is not defined, or a wrong entry in `models`, is a
 configuration error of the indexes that name it.
 
+### Execution device (CPU and optional CUDA)
+
+By default the server runs in-process ONNX models on CPU. The bundled `onnxruntime_gpu` runtime
+also supports optional CUDA execution on an NVIDIA GPU (requires local CUDA 12.x and cuDNN 9.x
+libraries). Select the device at runtime with `RAG_MCP_ONNX_DEVICE` (`rag-mcp.onnx.device`):
+
+- `cpu` (default) — always run on CPU (no GPU or CUDA libraries required).
+- `cuda` or `cuda:<id>` — require CUDA on the given GPU index; fails if CUDA/cuDNN libraries are
+  unavailable.
+- `auto` — use CUDA device 0 when CUDA/cuDNN are available, otherwise fall back to CPU.
+
+The batch size defaults to 16 on CPU and 64 on CUDA, and can be overridden with
+`RAG_MCP_ONNX_BATCH_SIZE` (`rag-mcp.onnx.batch-size`). Indexes built on CUDA are identical in
+format and served normally on CPU.
+
 ### Model files
 
 The files of a model named `e5-small` are in `<data-dir>/models/e5-small/`, both where indexes

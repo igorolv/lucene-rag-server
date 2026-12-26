@@ -55,6 +55,11 @@ rag-mcp:
     max-limit: ${RAG_MCP_SEARCH_MAX_LIMIT:50}
   response:
     max-chars: ${RAG_MCP_RESPONSE_MAX_CHARS:20000}
+  # Execution settings for in-process ONNX embedding models: cpu (default), auto (uses CUDA when
+  # local CUDA/cuDNN libraries are available, else CPU), or cuda / cuda:<id>.
+  onnx:
+    device: ${RAG_MCP_ONNX_DEVICE:cpu}
+    batch-size: ${RAG_MCP_ONNX_BATCH_SIZE:}
   # Which tool groups are exposed in the MCP tools/list manifest. Every group is on by default;
   # turn groups off to shrink the manifest for a small-context model. Each flag toggles one
   # @Service. Groups are added here together with their tools (docs/plan.md section 3.4).

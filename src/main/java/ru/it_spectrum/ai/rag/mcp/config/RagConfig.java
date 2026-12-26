@@ -45,7 +45,8 @@ public class RagConfig {
     @Bean
     ModelType onnxModelType(RagMcpProperties properties, ObjectProvider<ObservationRegistry> observations) {
         return new OnnxModelType(EmbeddingModels.nativeCache(properties.resolvedDataDir()),
-                observations.getIfUnique(() -> ObservationRegistry.NOOP));
+                observations.getIfUnique(() -> ObservationRegistry.NOOP),
+                properties.onnxDevice(), properties.onnxBatchSize());
     }
 
     /** Models that are Spring AI {@code EmbeddingModel} beans, configured by Spring AI properties (D43). */

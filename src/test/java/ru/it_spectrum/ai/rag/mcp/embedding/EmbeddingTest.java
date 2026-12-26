@@ -165,6 +165,23 @@ class EmbeddingTest {
         assertThat(model.embedInputs(List.of()).vectors().length).isZero();
     }
 
+    @Test
+    void onnxDeviceSpecParsesCpuAutoAndCuda() {
+        assertThat(OnnxEmbeddingModel.Device.parse(null)).isEqualTo(OnnxEmbeddingModel.Device.CPU);
+        assertThat(OnnxEmbeddingModel.Device.parse("  ")).isEqualTo(OnnxEmbeddingModel.Device.CPU);
+        assertThat(OnnxEmbeddingModel.Device.parse("cpu")).isEqualTo(OnnxEmbeddingModel.Device.CPU);
+        assertThat(OnnxEmbeddingModel.Device.parse("AUTO"))
+                .isEqualTo(new OnnxEmbeddingModel.Device(OnnxEmbeddingModel.Device.Mode.AUTO, 0));
+        assertThat(OnnxEmbeddingModel.Device.parse("cuda"))
+                .isEqualTo(new OnnxEmbeddingModel.Device(OnnxEmbeddingModel.Device.Mode.CUDA, 0));
+        assertThat(OnnxEmbeddingModel.Device.parse("cuda:1"))
+                .isEqualTo(new OnnxEmbeddingModel.Device(OnnxEmbeddingModel.Device.Mode.CUDA, 1));
+        assertThatThrownBy(() -> OnnxEmbeddingModel.Device.parse("cuda:-1"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Unsupported ONNX device");
+        assertThatThrownBy(() -> OnnxEmbeddingModel.Device.parse("metal"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Unsupported ONNX device");
+    }
+
     private static float dot(float[] a, float[] b) {
         float sum = 0;
         for (int i = 0; i < a.length; i++) {

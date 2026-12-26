@@ -8,9 +8,12 @@ import ai.onnxruntime.OnnxValue;
 import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtLoggingLevel;
+import ai.onnxruntime.OrtProvider;
 import ai.onnxruntime.OrtSession;
 import ai.onnxruntime.TensorInfo;
 import io.micrometer.observation.ObservationRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.Embedding;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -31,9 +34,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -67,7 +72,51 @@ public final class OnnxEmbeddingModel implements EmbeddingModel, AutoCloseable {
     public static final String SOURCE_FILE = "source.json";
 
     /** Texts per run of the graph; texts of similar length are run together. */
-    private static final int BATCH = 16;
+    static final int CPU_BATCH = 16;
+    static final int CUDA_BATCH = 64;
+
+    private static final Logger log = LoggerFactory.getLogger(OnnxEmbeddingModel.class);
+
+    /**
+     * Execution device selector for ONNX Runtime: {@code cpu} (default), {@code auto},
+     * {@code cuda} (device 0) or {@code cuda:<id>}.
+     */
+    public record Device(Mode mode, int deviceId) {
+
+        public static final String CPU_SPEC = "cpu";
+        public static final Device CPU = new Device(Mode.CPU, 0);
+
+        public enum Mode { CPU, CUDA, AUTO }
+
+        public static Device parse(String spec) {
+            if (spec == null || spec.isBlank()) {
+                return CPU;
+            }
+            String normalized = spec.strip().toLowerCase(Locale.ROOT);
+            if ("cpu".equals(normalized)) {
+                return CPU;
+            }
+            if ("auto".equals(normalized)) {
+                return new Device(Mode.AUTO, 0);
+            }
+            if ("cuda".equals(normalized)) {
+                return new Device(Mode.CUDA, 0);
+            }
+            if (normalized.startsWith("cuda:")) {
+                String idText = normalized.substring("cuda:".length());
+                try {
+                    int id = Integer.parseInt(idText);
+                    if (id >= 0) {
+                        return new Device(Mode.CUDA, id);
+                    }
+                } catch (NumberFormatException ignored) {
+                    // handled below
+                }
+            }
+            throw new IllegalArgumentException("Unsupported ONNX device '" + spec
+                    + "': use cpu, auto, cuda or cuda:<id>");
+        }
+    }
 
     private final OrtEnvironment environment;
     private final OrtSession session;
@@ -78,13 +127,14 @@ public final class OnnxEmbeddingModel implements EmbeddingModel, AutoCloseable {
     private final String name;
     private final ObservationRegistry observations;
     private final boolean cls;
+    private final int batchSize;
 
     private static final DefaultEmbeddingModelObservationConvention CONVENTION =
             new DefaultEmbeddingModelObservationConvention();
 
     private OnnxEmbeddingModel(OrtEnvironment environment, OrtSession session, HuggingFaceTokenizer tokenizer,
                          String output, Map<String, String> files, String name, ObservationRegistry observations,
-                         boolean cls) throws IOException {
+                         boolean cls, int batchSize) throws IOException {
         this.cls = cls;
         this.name = name;
         this.observations = observations;
@@ -92,6 +142,7 @@ public final class OnnxEmbeddingModel implements EmbeddingModel, AutoCloseable {
         this.session = session;
         this.tokenizer = tokenizer;
         this.output = output;
+        this.batchSize = batchSize;
         this.inputs = session.getInputNames();
         int dimension = declaredDimension(session, output);
         ModelInfo probe = new ModelInfo(ModelParameters.ONNX, dimension, files);
@@ -125,6 +176,20 @@ public final class OnnxEmbeddingModel implements EmbeddingModel, AutoCloseable {
      */
     public static OnnxEmbeddingModel open(Path dir, int maxTokens, String pooling, Path nativeCache, String name,
                                           ObservationRegistry observations) throws IOException {
+        return open(dir, maxTokens, pooling, nativeCache, name, observations, Device.CPU_SPEC, null);
+    }
+
+    /**
+     * Opens an ONNX model with explicit device and optional batch size settings.
+     *
+     * @param deviceSpec {@code cpu}, {@code auto}, {@code cuda} or {@code cuda:<id>}
+     * @param batchSize  optional batch size override; {@code null} picks {@value #CPU_BATCH} on CPU
+     *                   or {@value #CUDA_BATCH} on CUDA
+     */
+    public static OnnxEmbeddingModel open(Path dir, int maxTokens, String pooling, Path nativeCache, String name,
+                                          ObservationRegistry observations, String deviceSpec,
+                                          Integer batchSize) throws IOException {
+        Device device = Device.parse(deviceSpec);
         Path model = dir.resolve(MODEL_FILE);
         Path tokenizerFile = dir.resolve(TOKENIZER_FILE);
         for (Path file : List.of(model, tokenizerFile)) {
@@ -139,7 +204,8 @@ public final class OnnxEmbeddingModel implements EmbeddingModel, AutoCloseable {
             files.put(other.getFileName().toString(), sha256(other));
         }
         quietDjl(nativeCache);
-        HuggingFaceTokenizer tokenizer = HuggingFaceTokenizer.builder()
+        HuggingFaceTokenizer tokenizer = HuggingFaceTokenizer.builder(
+                        Map.of("modelMaxLength", String.valueOf(maxTokens)))
                 .optTokenizerPath(tokenizerFile)
                 .optAddSpecialTokens(true)
                 .optTruncation(true)
@@ -150,10 +216,12 @@ public final class OnnxEmbeddingModel implements EmbeddingModel, AutoCloseable {
         try {
             OrtEnvironment environment = OrtEnvironment.getEnvironment(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR,
                     "lucene-rag-server");
-            try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
-                options.setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR);
-                session = environment.createSession(model.toString(), options);
-            }
+            SessionOpen opened = openSession(environment, model, device, name);
+            session = opened.session();
+            int effectiveBatch = batchSize != null ? Math.max(1, batchSize)
+                    : (opened.cuda() ? CUDA_BATCH : CPU_BATCH);
+            log.info("Loaded ONNX model '{}' on {} (batch={})", name,
+                    opened.cuda() ? "CUDA:" + device.deviceId() : "CPU", effectiveBatch);
             Set<String> outputs = session.getOutputNames();
             String output = outputs.contains("last_hidden_state") ? "last_hidden_state"
                     : outputs.contains("sentence_embedding") ? "sentence_embedding" : outputs.iterator().next();
@@ -163,7 +231,7 @@ public final class OnnxEmbeddingModel implements EmbeddingModel, AutoCloseable {
                         + "; input_ids and attention_mask are required");
             }
             return new OnnxEmbeddingModel(environment, session, tokenizer, output, files, name, observations,
-                    ModelParameters.CLS.equals(pooling));
+                    ModelParameters.CLS.equals(pooling), effectiveBatch);
         } catch (OrtException | IOException | RuntimeException e) {
             tokenizer.close();
             if (session != null) {
@@ -175,6 +243,40 @@ public final class OnnxEmbeddingModel implements EmbeddingModel, AutoCloseable {
             }
             throw e instanceof IOException io ? io
                     : new IOException("Cannot load the model " + model + ": " + e.getMessage(), e);
+        }
+    }
+
+    private record SessionOpen(OrtSession session, boolean cuda) { }
+
+    private static SessionOpen openSession(OrtEnvironment environment, Path model, Device device,
+                                           String name) throws OrtException, IOException {
+        EnumSet<OrtProvider> providers = OrtEnvironment.getAvailableProviders();
+        boolean hasCuda = providers.contains(OrtProvider.CUDA);
+        if (device.mode() == Device.Mode.CUDA) {
+            if (!hasCuda) {
+                throw new IOException("CUDA execution provider is not available (available: "
+                        + providers + "); check CUDA/cuDNN installation or use RAG_MCP_ONNX_DEVICE=cpu");
+            }
+            return new SessionOpen(createSession(environment, model, true, device.deviceId()), true);
+        }
+        if (device.mode() == Device.Mode.AUTO && hasCuda) {
+            try {
+                return new SessionOpen(createSession(environment, model, true, device.deviceId()), true);
+            } catch (OrtException e) {
+                log.warn("CUDA initialization failed for model '{}' ({}); falling back to CPU", name, e.getMessage());
+            }
+        }
+        return new SessionOpen(createSession(environment, model, false, 0), false);
+    }
+
+    private static OrtSession createSession(OrtEnvironment environment, Path model, boolean cuda,
+                                            int deviceId) throws OrtException {
+        try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
+            options.setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR);
+            if (cuda) {
+                options.addCUDA(deviceId);
+            }
+            return environment.createSession(model.toString(), options);
         }
     }
 
@@ -235,8 +337,8 @@ public final class OnnxEmbeddingModel implements EmbeddingModel, AutoCloseable {
         // Texts of similar length in one batch pad less.
         List<Integer> order = IntStream.range(0, texts.size()).boxed()
                 .sorted(Comparator.comparingInt(i -> texts.get(i).length())).toList();
-        for (int from = 0; from < order.size(); from += BATCH) {
-            List<Integer> batch = order.subList(from, Math.min(order.size(), from + BATCH));
+        for (int from = 0; from < order.size(); from += batchSize) {
+            List<Integer> batch = order.subList(from, Math.min(order.size(), from + batchSize));
             List<String> batchTexts = new ArrayList<>(batch.size());
             batch.forEach(i -> batchTexts.add(texts.get(i)));
             Encoding[] encodings = tokenizer.batchEncode(batchTexts);

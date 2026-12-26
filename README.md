@@ -128,6 +128,8 @@ A record is also the MCP resource `rag://` followed by its id, `<index>/<record 
 | `RAG_MCP_TRANSPORT` | `stdio` | MCP transport: `stdio`, or `http` for the streamable HTTP transport at `/mcp` |
 | `RAG_MCP_HTTP_ADDRESS` | `127.0.0.1` | Address the `http` transport listens on |
 | `RAG_MCP_HTTP_PORT` | `8080` | Port of the `http` transport |
+| `RAG_MCP_ONNX_DEVICE` | `cpu` | Execution device for in-process ONNX models: `cpu`, `auto` (uses CUDA when available, else CPU), `cuda`, or `cuda:<id>` ([docs/indexes.md](docs/indexes.md#execution-device-cpu-and-optional-cuda)) |
+| `RAG_MCP_ONNX_BATCH_SIZE` | `16` on CPU, `64` on CUDA | Optional batch size per ONNX inference call |
 
 Embedding models run in the server process from files in `<data-dir>/models/`, which
 `rag-model fetch e5-small` downloads, or on an
